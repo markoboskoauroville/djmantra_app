@@ -357,7 +357,6 @@ class UiTest:
             # kept after each orientation (round 11 was stopped half way: no log at all)
             with open(os.path.join(self.out, "log.txt"), "w") as f:
                 f.write(self.dev.all_log())
-        self.dev.shell("settings put system accelerometer_rotation 1")
         self.dev.fresh()
         log = self.dev.all_log()
         with open(os.path.join(self.out, "log.txt"), "w") as f:
