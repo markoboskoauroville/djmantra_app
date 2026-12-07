@@ -5,6 +5,41 @@ stops; the newest state wins over older notes. Last update: **2026-10-17 12:20 U
 cloud session "DJ APP cloud" (session_01DARPn46WRaCjZEMv9xJGE6), which stopped here because the
 account's **7-day usage limit was at "warning"** (resets Thu 2026-10-15 01:00 UTC).
 
+## 7.12.2026: V93 / V94 / V95 SECTIONS (our answer to djay Pro 6's TrackSense), update at start, release vN Latest
+
+- Marko (7.12.2026): djay Pro 6 (Algoriddim, 1.12.2026, Mac/Windows) shows TrackSense: song sections coloured and named
+  on the waveform, Magic Cue Points, Phrase Sync, pre-triggering, Automix 2.0; build the same in DJ Mantra under our own
+  name. Ours is called **SECTIONS** (feature "Song Sections"); never "TrackSense".
+- Built (V93 b04e65c, V94 bc45fd9): one shared module `res/qml/djmantra/SectionBands.qml` (colour per kind from
+  `Style.sectionColors`) in the overviews (`Overview.qml`), inside the Phrasing lanes (`WaveformRow.trackOverlay` set by
+  `BigWaveform.qml`) and in the new `SectionSheet.qml` (opened by the section chip at the right end of each overview:
+  current part + bars to the next). Sheet: PREVIOUS PART / LOOP PART / NEXT PART; choose a part; WHAT IT IS (10 kinds);
+  WHERE IT STARTS (-1 BAR, -1 BEAT, +1 BEAT, +1 BAR, snapped to the grid by `QmlDJMantra::sectionSnap`); NEW PART AT
+  PLAY LINE; DELETE PART; GO TO PART; BACK TO DETECTED.
+- Engine: `[ChannelN],section_jump_prev` (start of the current part, or the one before within its first 2 beats),
+  `section_reload`; the user's parts in AppData/sections/<md5>.edit.json (`saveEditedSections`) win over every finder.
+- Names: in a song without breakdown the full parts are VERSE / CHORUS by level (split at the middle when they differ
+  >= 1 dB), BRIDGE = a verse-level part after the 2nd chorus leading into a chorus (`sectionnames.cpp`, test
+  `RbxAnalysisTest.versesAndChorusesInASongWithoutBreakdown`).
+- Update at start: `packaging/android/package/src/com/djmantra/app/AppUpdater.java` (Java port of the manifest kit),
+  called from `QmlDJMantra` 8 s after start and on resume; the workflow now also publishes release `vN` marked Latest
+  (notes from `packaging/android/WHATSNEW.txt`); android-latest stays (the site's button).
+- Tested on the Pixel 7 emulator (results and honest errors: the 7.12.2026 session report); the emulator draws Canvas
+  icons and the djay lane shader black, so pictures for Marko come from the real Pixel.
+- Results 7.12.2026 (emulator, default settings, against testing/sections/rekordbox.json): Leave The World Behind:
+  breakdown 97.5 / drop 105.0 within 0.1 s, but intro, first drop (30.1) and bridge (76.9) missed; Mwaki: boundaries
+  ~2 beats late, outro 15 s late, no intro; Toxic (acoustic): boundaries close (8.6/26.4/81.9/190.8) but names mostly
+  wrong, chorus at 60.3 missed; Ain't No Mountain: one "chorus" covers almost the whole song (poor).
+  Real Pixel 7 (V94): Âme "Rej" (deep house) first named MAIN/BREAKDOWN/DROP/OUTRO, then re-detected 2 s later as 8
+  parts VERSE/CHORUS/... (club song named like a pop song: wrong); Deva Premal "So Much Magnificence": INTRO, verses,
+  choruses, bridge, outro (plausible, unchecked). Jump, loop part (CHORUS 201.7-387.9 s) and loop off worked on the phone.
+- V95: after PREVIOUS / NEXT PART the sheet's chosen part follows the deck (on V94 it stayed on the old part).
+- Updater proven: V93 showed "DJ Mantra V94 is ready ... Do you want to update?"; on the emulator the install then failed
+  only for lack of space (INSTALL_FAILED_INSUFFICIENT_STORAGE, emulator 98% full), Play Protect asked for a scan first.
+- Open: detection quality (intros of club tracks missed, verse/chorus on pop songs mostly wrong, boundaries ~2 beats late
+  on some songs, fewer parts than rekordbox); pre-triggered jumps at the end of a part, Phrase Sync, Automix by sections
+  and section-based cue points are not built.
+
 ## 18.10.2026 evening: V92 Pioneer USB export (9bb6222)
 
 - Marko: "add pioneer export so i can export my playlists to usb stick compatible with pioneer players".

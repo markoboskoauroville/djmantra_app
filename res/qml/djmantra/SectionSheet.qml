@@ -25,6 +25,14 @@ Rectangle {
 
     // the part the deck is in now
     readonly property int current: bands.indexAt(shownPos)
+    // after PREVIOUS PART / NEXT PART the chosen part follows the deck to where it jumped
+    property bool follow: false
+    onCurrentChanged: {
+        if (root.follow && root.current >= 0) {
+            root.chosen = root.current;
+            root.follow = false;
+        }
+    }
 
     function secsOf(i) { return (fractions[i] || 0) * duration.value; }
     function fmt(s) { return Mixxx.DJMantra.formatTime(Math.max(0, s)); }
@@ -297,6 +305,7 @@ Rectangle {
                     fontSize: 12
                     onClicked: {
                         Mixxx.DJMantra.log("sections " + root.group + " previous part");
+                        root.follow = true;
                         root.press(jumpPrev);
                     }
                 }
@@ -319,6 +328,7 @@ Rectangle {
                     fontSize: 12
                     onClicked: {
                         Mixxx.DJMantra.log("sections " + root.group + " next part");
+                        root.follow = true;
                         root.press(jumpNext);
                     }
                 }
