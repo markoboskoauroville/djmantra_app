@@ -33,7 +33,7 @@ Rectangle {
         if (root.chosen >= root.count)
             root.chosen = root.count - 1;
         if (root.chosen < 0 && root.count > 0)
-            root.chosen = Math.max(0, root.current);
+            root.chosen = Math.max(0, bands.indexAt(position.value)); // the part the deck is in
     }
     // the parts as seconds and names, to change and save
     function lists() {
@@ -203,7 +203,7 @@ Rectangle {
                         width: parent.width
                         elide: Text.ElideRight
                         text: root.player && loaded.value > 0
-                              ? (root.player.artist ? root.player.artist + " – " : "") + root.player.title
+                              ? root.player.title + (root.player.artist ? " – " + root.player.artist : "")
                               : qsTr("No song on this deck")
                         color: Style.subText
                         font.pixelSize: 12
@@ -293,7 +293,7 @@ Rectangle {
                     width: (body.width - 12) / 3
                     height: 48
                     mode: ""
-                    text: qsTr("◀ PREVIOUS PART")
+                    text: qsTr("PREVIOUS PART")
                     fontSize: 12
                     onClicked: {
                         Mixxx.DJMantra.log("sections " + root.group + " previous part");
@@ -315,7 +315,7 @@ Rectangle {
                     width: (body.width - 12) / 3
                     height: 48
                     mode: ""
-                    text: qsTr("NEXT PART ▶")
+                    text: qsTr("NEXT PART")
                     fontSize: 12
                     onClicked: {
                         Mixxx.DJMantra.log("sections " + root.group + " next part");
@@ -408,10 +408,10 @@ Rectangle {
 
                 Repeater {
                     model: [
-                        {label: qsTr("◀ BAR"), beats: -4},
-                        {label: qsTr("◀ BEAT"), beats: -1},
-                        {label: qsTr("BEAT ▶"), beats: 1},
-                        {label: qsTr("BAR ▶"), beats: 4}
+                        {label: qsTr("-1 BAR"), beats: -4},
+                        {label: qsTr("-1 BEAT"), beats: -1},
+                        {label: qsTr("+1 BEAT"), beats: 1},
+                        {label: qsTr("+1 BAR"), beats: 4}
                     ]
 
                     delegate: DButton {

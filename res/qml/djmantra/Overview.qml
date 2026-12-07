@@ -171,6 +171,7 @@ Rectangle {
 
     Mixxx.ControlProxy { id: beatsLeft; group: root.group; key: "section_beats_left" }
     Mixxx.ControlProxy { id: perBar; group: root.group; key: "beats_per_bar" }
+    Mixxx.ControlProxy { id: sectionFound; group: root.group; key: "section_found" }
 
     Rectangle {
         // V93: the part the deck is in, in its colour, and the bars to the next one (a section
@@ -180,7 +181,8 @@ Rectangle {
         readonly property int current: loaded.value > 0
                 ? (root.next > 0 ? root.next - 1 : (root.next === 0 ? -1 : root.sections.length - 1)) : -1
         readonly property string name: current >= 0 ? (root.sectionNames[current] || "") : ""
-        readonly property int bars: beatsLeft.value >= 0
+        // the bars to the next part, only when one lies ahead (else they count to the song's end)
+        readonly property int bars: beatsLeft.value >= 0 && sectionFound.value > 0
                 ? Math.ceil(beatsLeft.value / Math.max(1, perBar.value > 0 ? perBar.value : 4)) : -1
 
         objectName: "sectionChip" + (root.group === "[Channel2]" ? 2 : 1)
@@ -210,8 +212,7 @@ Rectangle {
             font.pixelSize: Math.min(12, root.height * 0.45)
             font.bold: true
             color: Style.text
-            maximumLineCount: root.height >= 34 ? 2 : 1
-            wrapMode: Text.WordWrap
+            wrapMode: Text.NoWrap
             text: loaded.value <= 0 ? "SECTIONS"
                 : chip.name === "" ? (root.sections.length > 0 ? "SECTIONS" : "…")
                 : chip.name + (chip.bars >= 0 ? " " + chip.bars : "")

@@ -58,9 +58,9 @@ Every song is cut into its parts, each in its own colour: INTRO, VERSE, CHORUS, 
 
 Tap the name at the right end of a deck's overview to open its **SECTIONS** sheet:
 
-- **◀ PREVIOUS PART** and **NEXT PART ▶**: the deck jumps to the start of the part, in time with the beat while it plays (pressed again within two beats, PREVIOUS goes one part further back). Holding the deck's NEXT button does the same as NEXT PART.
+- **PREVIOUS PART** and **NEXT PART**: the deck jumps to the start of the part, in time with the beat while it plays (pressed again within two beats, PREVIOUS goes one part further back). Holding the deck's NEXT button does the same as NEXT PART.
 - **LOOP PART**: the part the deck is in plays as a loop; tap again to go on.
-- Tap a part in the song to choose it, then correct it: **WHAT IT IS** renames it, **WHERE IT STARTS** moves its start by a beat or a bar, **NEW PART AT PLAY LINE** splits the part where the deck is, **DELETE PART** joins it to the part before, **GO TO PART** moves the deck there.
+- Tap a part in the song to choose it, then correct it: **WHAT IT IS** renames it, **WHERE IT STARTS** moves its start by a beat or a bar (-1 BAR, -1 BEAT, +1 BEAT, +1 BAR), **NEW PART AT PLAY LINE** splits the part where the deck is, **DELETE PART** joins it to the part before, **GO TO PART** moves the deck there.
 - Every change is kept for that song. **BACK TO DETECTED** forgets your changes.
 
 ## 5. Mixer
@@ -217,7 +217,7 @@ Each song is analysed once, in the background, and the results are kept in the l
 - **Beats and BPM**: rbxport's beat grid (from rbxport by Chris Le, an open-source rekordbox replacement, ported into the app): one tempo per song, every beat placed on the attack of the kick drum to the millisecond, beat 1 found where the music changes on the bar line. On 83 test songs it matches rekordbox's grid on 90 % of them (the earlier tracker 67 %). Settings → RBXPORT GRID switches back to the older Queen Mary tracker.
 - **Key**: shown in Camelot notation (8A, 11B ...) for harmonic mixing.
 - **Sections**: where the arrangement changes (bass in or out, vocals in or out, a new pattern), found along the beat grid, and **named as on djmantra.pages.dev**: INTRO, BREAKDOWN (the beat stops: the kick 9 dB under its usual level for 4 bars or more), BUILD-UP (the highs rising into the return), DROP (the beat comes back), MAIN and OUTRO; AMBIENT for a song without a beat. The names show on the overview lanes. Since V93, in a song without a breakdown (a song rather than a club track) the full parts are called VERSE (the quieter) or CHORUS (the louder) by their level, and a verse-level part after the second chorus that leads into a chorus is the BRIDGE: a guess from loudness alone, which you can correct in the SECTIONS sheet. Settings chooses how sections are found (the default, or rbxport's phrase starts, which matched rekordbox's phrases less well on the test songs) and how many.
-- **Loudness**: every song is normalised so its peak sits at **−1 dBFS** (quiet songs raised, loud ones lowered, within ×¼ … ×8), so songs play equally loud and the faders set the volume. There is no GAIN knob.
+- **Loudness**: every song is normalised so its peak sits at **-1 dBFS** (quiet songs raised, loud ones lowered, within ×¼ … ×8), so songs play equally loud and the faders set the volume. There is no GAIN knob.
 
 ## 16. The waveforms
 
