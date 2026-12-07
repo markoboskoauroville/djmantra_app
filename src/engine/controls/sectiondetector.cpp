@@ -16,7 +16,6 @@
 #include <cmath>
 
 #include "analyzer/sectionnames.h"
-#include "engine/controls/phrasecontrol.h"
 
 namespace djmantra {
 
@@ -24,6 +23,12 @@ namespace {
 constexpr int kPhraseBars = 4;
 // Keeps quiet bands from looking like huge changes
 constexpr double kFloor = 4.0;
+// V96: a bar is four on the floor when its beats' low peaks are within this of each other (dB)
+constexpr double kEvenDb = 4.0;
+// V96: where the intro's end and the outro's start are looked for (bars)
+constexpr size_t kIntroSearchBars = 9;
+constexpr size_t kOutroSearchBars = 12;
+constexpr size_t kOutroSkipBars = 4;
 } // namespace
 
 QList<int> sectionBars(const QList<std::array<double, 3>>& energies,
@@ -506,10 +511,10 @@ QList<int> sectionBeatsV3(const std::vector<std::array<double, 3>>& points,
     const auto logBands = [](const Bands& b) {
         return Bands{std::log1p(b[0]), std::log1p(b[1]), std::log1p(b[2])};
     };
-    // The downbeat: as v2
+    // The downbeat: as v2 (V96: or the one the grid was anchored on, options.downbeat)
     int downbeat = 0;
     double bestChange = -1;
-    for (int p = 0; p < beatsPerBar; ++p) {
+    for (int p = 0; p < beatsPerBar && options.downbeat < 0; ++p) {
         double change = 0;
         Bands previous{};
         bool first = true;
@@ -527,6 +532,9 @@ QList<int> sectionBeatsV3(const std::vector<std::array<double, 3>>& points,
             bestChange = change;
             downbeat = p;
         }
+    }
+    if (options.downbeat >= 0) {
+        downbeat = options.downbeat % beatsPerBar;
     }
     std::vector<int> barBeat;
     for (size_t i = downbeat; i + beatsPerBar < beats.size(); i += beatsPerBar) {
@@ -697,6 +705,168 @@ QList<int> sectionBeatsV3(const std::vector<std::array<double, 3>>& points,
     return result;
 }
 
+SectionAnalysis analyseSections(const std::vector<std::array<double, 3>>& points,
+        const std::vector<double>& beats,
+        int beatsPerBar,
+        const SectionOptions& options,
+        sections::Vocabulary known) {
+    SectionAnalysis out;
+    out.vocabulary = known;
+    if (beatsPerBar < 1) {
+        beatsPerBar = 4;
+    }
+    SectionOptions v3 = options;
+    if (v3.algorithm == SectionAlgorithm::kRbxport) {
+        v3.algorithm = SectionAlgorithm::kEnergy; // no named sections for this song: the default before
+    }
+    const QList<int> found = options.algorithm == SectionAlgorithm::kClassic
+            ? sectionBeatsV2(points, beats, beatsPerBar)
+            : sectionBeatsV3(points, beats, beatsPerBar, v3, &out.strengths);
+    if (found.isEmpty()) {
+        return out;
+    }
+    // V91: the names of Marko's page (src/analyzer/sectionnames.h), from the waveform: per bar of
+    // the sections' downbeats the level, the low band at the beats (the kick) and the highs, in dB
+    const size_t phase = options.downbeat >= 0
+            ? static_cast<size_t>(options.downbeat % beatsPerBar)
+            : static_cast<size_t>(found.first()) % beatsPerBar;
+    std::vector<sections::Bar> bars;
+    std::vector<size_t> barBeat;
+    const auto db = [](double v) { return 20.0 * std::log10(v + 1.0); };
+    const long count = static_cast<long>(points.size());
+    const auto lowMax = [&](long from, long to) {
+        double best = 0;
+        for (long k = std::max(0L, from); k <= std::min(count - 1, to); ++k) {
+            best = std::max(best, points[k][0]);
+        }
+        return best;
+    };
+    const auto lowMin = [&](long from, long to) {
+        double best = 1e9;
+        for (long k = std::max(0L, from); k <= std::min(count - 1, to); ++k) {
+            best = std::min(best, points[k][0]);
+        }
+        return best > 1e8 ? 0.0 : best;
+    };
+    const auto lowAt = [&](double point) {
+        const long centre = std::lround(point);
+        return lowMax(centre - 2, centre + 2);
+    };
+    for (size_t b = phase; b + beatsPerBar < beats.size(); b += beatsPerBar) {
+        const size_t from = static_cast<size_t>(std::max(0.0, beats[b]));
+        const size_t to = std::min(points.size(), static_cast<size_t>(beats[b + beatsPerBar]));
+        double sum = 0, low = 0, mid = 0, high = 0, kick = 0;
+        for (size_t k = from; k < to; ++k) {
+            sum += (points[k][0] + points[k][1] + points[k][2]) / 3.0;
+            low += points[k][0];
+            mid += points[k][1];
+            high += points[k][2];
+        }
+        const double n = static_cast<double>(std::max<size_t>(1, to - from));
+        // V96: the low band's peak at each beat (and how it rises into it, and between the beats):
+        // four on the floor = the four beats alike
+        double weakest = 1e9;
+        double strongestBeat = -1e9, weakestBeat = 1e9, onBeat = 0, offBeat = 0;
+        for (int k = 0; k < beatsPerBar; ++k) {
+            kick += lowAt(beats[b + k]);
+            const long at = std::lround(beats[b + k]);
+            const double peak = lowMax(at - 2, at + 8);
+            const double before = lowMin(at - 12, at - 2);
+            weakest = std::min(weakest, db(peak) - db(before));
+            strongestBeat = std::max(strongestBeat, db(peak));
+            weakestBeat = std::min(weakestBeat, db(peak));
+            onBeat += db(peak) / beatsPerBar;
+            if (b + k + 1 < beats.size()) {
+                const long half = std::lround((beats[b + k] + beats[b + k + 1]) / 2);
+                offBeat += db(lowMax(half - 2, half + 8)) / beatsPerBar;
+            }
+        }
+        sections::Bar bar;
+        bar.energy = db(sum / n);
+        bar.kick = db(kick / beatsPerBar);
+        bar.high = db(high / n);
+        bar.low = db(low / n);
+        bar.mid = db(mid / n);
+        bar.even = weakestBeat - strongestBeat;
+        bar.steady = bar.even > -kEvenDb ? 1.0 : 0.0; // four on the floor
+        bar.rise = weakest;
+        bar.off = offBeat - onBeat;
+        bars.push_back(bar);
+        barBeat.push_back(b);
+    }
+    std::vector<size_t> startBars;
+    for (int index : found) {
+        if (index >= static_cast<int>(phase)) {
+            startBars.push_back((static_cast<size_t>(index) - phase) / beatsPerBar);
+        }
+    }
+    out.bars = bars;
+    out.barBeat = barBeat;
+    out.foundBars = startBars;
+    if (options.vocabularies && out.vocabulary == sections::Vocabulary::kAuto) {
+        out.vocabulary = sections::decideVocabulary(bars);
+    }
+    if (!options.vocabularies) {
+        out.vocabulary = sections::Vocabulary::kAuto;
+    }
+    // V96: the intro and the outro. The intro ends at the biggest step up of the low + mid bands in
+    // the first 8 bars; the outro starts at the biggest step down in bars n-12 .. n-4 (the last bars
+    // are the fade). Measured on 144 of Marko's songs against rekordbox: intro end within a bar 56
+    // (before 28), outro start 30 of 100 (before 17). A finder's change within a bar of it stays.
+    size_t introEnd = 0;
+    size_t outroStart = 0;
+    if (options.introOutro && bars.size() >= 16) {
+        const auto bandsAt = [&](size_t bar) {
+            return bars[bar].low + bars[bar].mid;
+        };
+        double best = 0;
+        for (size_t bar = 1; bar < std::min<size_t>(kIntroSearchBars, bars.size() - 1); ++bar) {
+            const double step = bandsAt(bar) - bandsAt(bar - 1);
+            if (step > best) {
+                best = step;
+                introEnd = bar;
+            }
+        }
+        best = 0;
+        const size_t n = bars.size();
+        for (size_t bar = n > kOutroSearchBars ? n - kOutroSearchBars : 1; bar + kOutroSkipBars <= n; ++bar) {
+            const double step = bandsAt(bar - 1) - bandsAt(bar);
+            if (step > best) {
+                best = step;
+                outroStart = bar;
+            }
+        }
+        for (size_t bar : {introEnd, outroStart}) {
+            if (bar > 0 && std::all_of(startBars.begin(), startBars.end(), [bar](size_t s) {
+                    return (s > bar ? s - bar : bar - s) > 1;
+                })) {
+                startBars.push_back(bar);
+            }
+        }
+        std::sort(startBars.begin(), startBars.end());
+    }
+    auto named = sections::name(bars, startBars, out.vocabulary);
+    if (introEnd > 0 || outroStart > 0) {
+        for (auto& [bar, name] : named) {
+            if (introEnd > 0 && bar + 1 < introEnd) {
+                name = "INTRO";
+            }
+            if (outroStart > 0 && bar + 1 >= outroStart) {
+                name = "OUTRO";
+            }
+        }
+        named = sections::mergeNeighbours(named, out.vocabulary);
+    }
+    for (const auto& [bar, name] : named) {
+        if (bar < barBeat.size()) {
+            out.beats.append(bar == 0 ? -1 : static_cast<int>(barBeat[bar])); // -1: the song's start
+            out.names.append(QString::fromStdString(name));
+        }
+    }
+    return out;
+}
+
+#ifndef DJMANTRA_SECTIONS_BENCH
 QList<mixxx::audio::FramePos> detectSections(const Waveform& waveform,
         const mixxx::BeatsPointer& pBeats,
         mixxx::audio::FramePos one,
@@ -704,7 +874,8 @@ QList<mixxx::audio::FramePos> detectSections(const Waveform& waveform,
         mixxx::audio::FramePos trackEnd,
         const SectionOptions& options,
         QList<double>* strengths,
-        QStringList* names) {
+        QStringList* names,
+        sections::Vocabulary* vocabulary) {
     Q_UNUSED(one); // v2 finds the downbeat and the phrase "1" itself
     QList<mixxx::audio::FramePos> result;
     const int size = waveform.getDataSize();
@@ -734,65 +905,44 @@ QList<mixxx::audio::FramePos> detectSections(const Waveform& waveform,
         }
         beat = next;
     }
-    SectionOptions v3 = options;
-    if (v3.algorithm == SectionAlgorithm::kRbxport) {
-        v3.algorithm = SectionAlgorithm::kEnergy; // no named sections for this song: the default before
-    }
-    const QList<int> found = options.algorithm == SectionAlgorithm::kClassic
-            ? sectionBeatsV2(points, beats, beatsPerBar)
-            : sectionBeatsV3(points, beats, beatsPerBar, v3, strengths);
-    if (!names || found.isEmpty()) {
-        for (int index : found) {
-            result.append(beatFrames[index]);
-        }
-        return result;
-    }
-    // V91: the names of Marko's page (src/analyzer/sectionnames.h), from the waveform: per bar of
-    // the sections' downbeats the level, the low band at the beats (the kick) and the highs, in dB
-    const size_t phase = static_cast<size_t>(found.first()) % beatsPerBar;
-    std::vector<djmantra::sections::Bar> bars;
-    std::vector<size_t> barBeat;
-    const auto db = [](double v) { return 20.0 * std::log10(v + 1.0); };
-    const auto lowAt = [&](double point) {
-        double best = 0;
-        const long centre = std::lround(point);
-        for (long k = centre - 2; k <= centre + 2; ++k) {
-            if (k >= 0 && k < static_cast<long>(points.size())) {
-                best = std::max(best, points[k][0]);
+    SectionOptions used = options;
+    if (used.downbeat == kDownbeatFromGrid) {
+        // V96: the "1" is the grid's anchor (rbxport anchors its constant grid on the first
+        // downbeat); the finder's own vote put sections 2 beats off on Marko's songs
+        used.downbeat = -1;
+        if (pBeats->hasConstantTempo() && !beatFrames.empty() && beatsPerBar > 0) {
+            const auto marker = pBeats->getLastMarkerPosition();
+            size_t closest = 0;
+            for (size_t i = 1; i < beatFrames.size(); ++i) {
+                if (std::fabs(beatFrames[i].value() - marker.value()) <
+                        std::fabs(beatFrames[closest].value() - marker.value())) {
+                    closest = i;
+                }
             }
-        }
-        return best;
-    };
-    for (size_t b = phase; b + beatsPerBar < beats.size(); b += beatsPerBar) {
-        const size_t from = static_cast<size_t>(std::max(0.0, beats[b]));
-        const size_t to = std::min(points.size(), static_cast<size_t>(beats[b + beatsPerBar]));
-        double sum = 0, high = 0, kick = 0;
-        for (size_t k = from; k < to; ++k) {
-            sum += (points[k][0] + points[k][1] + points[k][2]) / 3.0;
-            high += points[k][2];
-        }
-        const double count = static_cast<double>(std::max<size_t>(1, to - from));
-        for (int k = 0; k < beatsPerBar; ++k) {
-            kick += lowAt(beats[b + k]);
-        }
-        bars.push_back({db(sum / count), db(kick / beatsPerBar), db(high / count)});
-        barBeat.push_back(b);
-    }
-    std::vector<size_t> startBars;
-    for (int index : found) {
-        if (index >= static_cast<int>(phase)) {
-            startBars.push_back((static_cast<size_t>(index) - phase) / beatsPerBar);
+            used.downbeat = static_cast<int>(closest % beatsPerBar);
         }
     }
-    for (const auto& [bar, name] : djmantra::sections::name(bars, startBars)) {
-        if (bar < barBeat.size()) {
-            // the first part starts with the song
-            result.append(bar == 0 ? mixxx::audio::kStartFramePos : beatFrames[barBeat[bar]]);
-            names->append(QString::fromStdString(name));
+    const SectionAnalysis analysis = analyseSections(points,
+            beats,
+            beatsPerBar,
+            used,
+            vocabulary ? *vocabulary : sections::Vocabulary::kAuto);
+    if (vocabulary) {
+        *vocabulary = analysis.vocabulary;
+    }
+    if (strengths) {
+        *strengths = analysis.strengths;
+    }
+    for (int i = 0; i < analysis.beats.size(); ++i) {
+        const int index = analysis.beats[i];
+        result.append(index < 0 ? mixxx::audio::kStartFramePos : beatFrames[index]);
+        if (names) {
+            names->append(analysis.names[i]);
         }
     }
     return result;
 }
+#endif
 
 namespace {
 
@@ -874,6 +1024,34 @@ bool hasEditedSections(const QString& trackLocation) {
 
 void clearEditedSections(const QString& trackLocation) {
     QFile::remove(namedSectionsFile(trackLocation, editedSuffix()));
+}
+
+sections::Vocabulary loadVocabulary(const QString& trackLocation) {
+    QFile file(namedSectionsFile(trackLocation, QStringLiteral(".vocabulary")));
+    if (!file.open(QIODevice::ReadOnly)) {
+        return sections::Vocabulary::kAuto;
+    }
+    const QByteArray word = file.readAll().trimmed();
+    if (word == "club") {
+        return sections::Vocabulary::kClub;
+    }
+    if (word == "song") {
+        return sections::Vocabulary::kSong;
+    }
+    return sections::Vocabulary::kAuto;
+}
+
+void saveVocabulary(const QString& trackLocation, sections::Vocabulary vocabulary) {
+    if (vocabulary == sections::Vocabulary::kAuto) {
+        return;
+    }
+    const QString path = namedSectionsFile(trackLocation, QStringLiteral(".vocabulary"));
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QSaveFile file(path);
+    if (file.open(QIODevice::WriteOnly)) {
+        file.write(sections::vocabularyName(vocabulary));
+        file.commit();
+    }
 }
 
 void saveNamedSections(const QString& trackLocation, const QList<NamedSection>& sections) {

@@ -126,3 +126,56 @@ TEST(RbxAnalysisTest, versesAndChorusesInASongWithoutBreakdown) {
     EXPECT_EQ("CHORUS", named[6].second);
     EXPECT_EQ("OUTRO", named[7].second);
 }
+
+TEST(RbxAnalysisTest, oneVocabularyPerTrack) {
+    using djmantra::sections::Bar;
+    using djmantra::sections::Vocabulary;
+    // the same song without a breakdown: as a club track (steady kick) its full parts stay MAIN,
+    // as a song with two clear levels they are VERSE / CHORUS
+    std::vector<Bar> bars;
+    for (int b = 0; b < 112; ++b) {
+        const bool quiet = b < 8 || b >= 104;
+        const bool chorus = !quiet && ((b - 8) / 16) % 2 == 1;
+        Bar bar{quiet ? -14.0 : (chorus ? 0.0 : -3.0), 0.0, 0.0};
+        bar.steady = 1.0;
+        bars.push_back(bar);
+    }
+    EXPECT_EQ(Vocabulary::kClub, djmantra::sections::decideVocabulary(bars));
+    const std::vector<size_t> starts{8, 24, 40, 56, 72, 88, 104};
+    for (const auto& part : djmantra::sections::name(bars, starts, Vocabulary::kClub)) {
+        EXPECT_TRUE(part.second == "INTRO" || part.second == "MAIN" || part.second == "OUTRO") << part.second;
+    }
+    for (auto& bar : bars) {
+        bar.steady = 0.25;
+    }
+    EXPECT_EQ(Vocabulary::kSong, djmantra::sections::decideVocabulary(bars));
+    const auto song = djmantra::sections::name(bars, starts, Vocabulary::kSong);
+    ASSERT_EQ(8u, song.size());
+    EXPECT_EQ("VERSE", song[1].second);
+    EXPECT_EQ("CHORUS", song[2].second);
+}
+
+TEST(RbxAnalysisTest, partsByLetterWhenVerseAndChorusWouldBeAGuess) {
+    using djmantra::sections::Bar;
+    using djmantra::sections::Vocabulary;
+    // full parts within 1 dB of each other: no VERSE / CHORUS guess, PART A / PART B by sound
+    std::vector<Bar> bars;
+    for (int b = 0; b < 72; ++b) {
+        const bool quiet = b < 8;
+        const bool other = b >= 24 && b < 40;
+        Bar bar{quiet ? -14.0 : (other ? -0.5 : 0.0), 0.0, other ? -6.0 : 0.0};
+        bar.low = 0;
+        bar.mid = other ? -5.0 : 0.0;
+        bars.push_back(bar);
+    }
+    const auto named = djmantra::sections::name(bars, {8, 24, 40, 56}, Vocabulary::kSong);
+    // two PART As in a row stay two parts (a change was found between them)
+    ASSERT_EQ(5u, named.size());
+    EXPECT_EQ("INTRO", named[0].second);
+    EXPECT_EQ("PART A", named[1].second);
+    EXPECT_EQ("PART B", named[2].second);
+    EXPECT_EQ(24u, named[2].first);
+    EXPECT_EQ("PART A", named[3].second);
+    EXPECT_EQ("PART A", named[4].second);
+    EXPECT_EQ(56u, named[4].first);
+}

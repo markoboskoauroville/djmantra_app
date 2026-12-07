@@ -6,9 +6,12 @@
 #include <array>
 #include <vector>
 
+#include "analyzer/sectionnames.h"
+#ifndef DJMANTRA_SECTIONS_BENCH
 #include "audio/frame.h"
 #include "track/beats.h"
 #include "waveform/waveform.h"
+#endif
 
 /// DJ Mantra: where a song's arrangement changes (Marko, 12.10.2026: the
 /// matrix's bar.beat restarts at every section; "Rekordbox phrase quality").
@@ -70,9 +73,17 @@ enum class SectionAlgorithm {
     kRbxport = 4,
 };
 
+constexpr int kDownbeatFromGrid = -2;
 struct SectionOptions {
     SectionAlgorithm algorithm = SectionAlgorithm::kEnergy;
     int sensitivity = 3; // 1..5
+    /// V96: the beat that is "1" (an index into the beats, mod beats per bar); -1 = found by vote;
+    /// kDownbeatFromGrid = the grid's anchor (rbxport anchors its grid on the first downbeat)
+    int downbeat = -1;
+    /// V96: one vocabulary per track, club or song (false = the rules before V96)
+    bool vocabularies = true;
+    /// V96: a club track's thin opening and closing phrases are its INTRO and OUTRO
+    bool introOutro = true;
 };
 
 QString sectionAlgorithmName(SectionAlgorithm algorithm);
@@ -84,8 +95,31 @@ QList<int> sectionBeatsV3(const std::vector<std::array<double, 3>>& points,
         const SectionOptions& options = SectionOptions(),
         QList<double>* strengths = nullptr);
 
+/// V96: the whole finder without Mixxx's track types (also run offline by tools/analysis/
+/// sections_bench.cpp on Marko's test songs): the section starts as indices into `beats` (-1 = the
+/// song's start), their names, and the track's vocabulary (`known` when it was decided before:
+/// the decision is made once per track and kept, sections/<md5>.vocabulary)
+struct SectionAnalysis {
+    QList<int> beats;
+    QStringList names;
+    QList<double> strengths;
+    sections::Vocabulary vocabulary = sections::Vocabulary::kAuto;
+    /// what the names were made from (for the offline bench): the bars from the downbeat and the
+    /// bars where the finder's changes start
+    std::vector<sections::Bar> bars;
+    std::vector<size_t> barBeat;
+    std::vector<size_t> foundBars;
+};
+SectionAnalysis analyseSections(const std::vector<std::array<double, 3>>& points,
+        const std::vector<double>& beats,
+        int beatsPerBar,
+        const SectionOptions& options,
+        sections::Vocabulary known = sections::Vocabulary::kAuto);
+
+#ifndef DJMANTRA_SECTIONS_BENCH
 /// The section starts of a whole track (frames), empty while the waveform
-/// is not complete or without beats
+/// is not complete or without beats. `vocabulary`: in = the track's kept decision (kAuto: none
+/// yet), out = the decision used
 QList<mixxx::audio::FramePos> detectSections(const Waveform& waveform,
         const mixxx::BeatsPointer& pBeats,
         mixxx::audio::FramePos one,
@@ -93,7 +127,9 @@ QList<mixxx::audio::FramePos> detectSections(const Waveform& waveform,
         mixxx::audio::FramePos trackEnd,
         const SectionOptions& options = SectionOptions(),
         QList<double>* strengths = nullptr,
-        QStringList* names = nullptr);
+        QStringList* names = nullptr,
+        sections::Vocabulary* vocabulary = nullptr);
+#endif
 
 /// The detected section starts of each deck's track, as fractions of the
 /// track (0..1), for the interface's overview (round 18: "sections need to
@@ -118,6 +154,9 @@ bool hasNamedSections(const QString& trackLocation);
 void saveEditedSections(const QString& trackLocation, const QList<NamedSection>& sections);
 QList<NamedSection> loadEditedSections(const QString& trackLocation);
 bool hasEditedSections(const QString& trackLocation);
+/// V96: the track's vocabulary (club / song), decided once and kept (sections/<md5>.vocabulary)
+sections::Vocabulary loadVocabulary(const QString& trackLocation);
+void saveVocabulary(const QString& trackLocation, sections::Vocabulary vocabulary);
 void clearEditedSections(const QString& trackLocation);
 /// Each deck's section names, in the order of publishSections() (empty when unnamed)
 void publishSectionNames(const QString& group, const QStringList& names);

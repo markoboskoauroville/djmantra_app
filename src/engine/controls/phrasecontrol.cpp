@@ -217,7 +217,13 @@ void PhraseControl::slotDetectSections() {
         return;
     }
     const auto end = mixxx::audio::FramePos::fromEngineSamplePos(m_pTrackSamples->get());
-    const djmantra::SectionOptions options = sectionOptions();
+    djmantra::SectionOptions options = sectionOptions();
+    // V96: with rbxport's grid (the default, Settings -> BEATS) the "1" is the grid's anchor
+    if (getConfig() && getConfig()->getValue(ConfigKey(QStringLiteral("[DJMantra]"),
+                                                     QStringLiteral("beat_engine")),
+                               1) == 1) {
+        options.downbeat = djmantra::kDownbeatFromGrid;
+    }
     // V93: the user's own sections (corrected in the SECTIONS sheet) win over every finder
     if (pTrack->getSampleRate() > 0) {
         const auto edited = djmantra::loadEditedSections(pTrack->getLocation());
@@ -238,6 +244,10 @@ void PhraseControl::slotDetectSections() {
     }
     QList<double> strengths;
     QStringList names;
+    // V96: club or song is decided once per track and kept, so a second detection (new beats, new
+    // options) never changes the words of a track already named
+    auto vocabulary = djmantra::loadVocabulary(pTrack->getLocation());
+    const bool decided = vocabulary != djmantra::sections::Vocabulary::kAuto;
     const auto sections = djmantra::detectSections(*pWaveform,
             pBeats,
             anchor(),
@@ -245,7 +255,11 @@ void PhraseControl::slotDetectSections() {
             end,
             options,
             &strengths,
-            &names);
+            &names,
+            &vocabulary);
+    if (!decided && !sections.isEmpty()) {
+        djmantra::saveVocabulary(pTrack->getLocation(), vocabulary);
+    }
     if (sections.isEmpty() && pWaveform->getCompletion() < pWaveform->getDataSize()) {
         retry(); // not analysed yet
         return;
@@ -266,7 +280,9 @@ void PhraseControl::slotDetectSections() {
         at << QString::number(position.value() / pTrack->getSampleRate(), 'f', 1);
     }
     qInfo().noquote() << "Sections:" << getGroup() << sections.size() << "changes, at"
-                      << at.join(QStringLiteral(" s, ")) << "s" << names.join(QStringLiteral(" "));
+                      << at.join(QStringLiteral(" s, ")) << "s" << names.join(QStringLiteral(" "))
+                      << QStringLiteral("(%1%2)").arg(QString::fromLatin1(djmantra::sections::vocabularyName(vocabulary)),
+                                 decided ? QStringLiteral(", kept") : QString());
     // V8, verbose: the options and each change's strength (the energy change, log)
     QStringList strong;
     for (double strength : strengths) {

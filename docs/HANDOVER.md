@@ -5,6 +5,25 @@ stops; the newest state wins over older notes. Last update: **2026-10-17 12:20 U
 cloud session "DJ APP cloud" (session_01DARPn46WRaCjZEMv9xJGE6), which stopped here because the
 account's **7-day usage limit was at "warning"** (resets Thu 2026-10-15 01:00 UTC).
 
+## 7.12.2026: V96 SECTIONS quality (club or song, intros / outros, the grid's "1", PART A / B)
+
+- Coordinator for Marko: one decision per track, club or song, kept; intros / outros; the 2-beat lateness; no
+  over-claiming in song mode; measure on the whole rekordbox reference set.
+- Bench: `tools/analysis/sections_bench.cpp` (+ `sections_bench.sh`, `sections_score.py`) runs the app's finder
+  offline (`djmantra::analyseSections`, now free of Mixxx's track types) on the 144 test songs in the PRIVATE repo
+  djmantra-test-songs (workflow "Sections bench"; compiled there by GitHub, never on the Mac; the songs never leave it).
+  Result table: `testing/sections/BENCH_V96.md`.
+- Club / song: a bar is four on the floor when its 4 beats hit the low band within 4 dB; club when half the bars with
+  a beat are (85 % right on 59 songs of clear kind; wrong on 7 R&B / pop songs called club, 2 house remixes called song).
+  Kept per track in AppData/sections/<md5>.vocabulary, so a later detection never changes the words ("Rej").
+- Lateness: the finder re-voted the downbeat from band changes and overrode the grid; with rbxport's grid (default) the
+  "1" is now the grid's anchor (exact-beat hits 52 % -> 61 % of matched changes).
+- Intro / outro: the biggest step of low + mid in the first 8 bars / in bars n-12..n-4; intro end within a bar 28 -> 56
+  of 144, outro start 17 -> 30 of 100.
+- Neighbours with the same name are no longer merged (except INTRO / OUTRO): merging threw away a third of the changes.
+- Song mode: VERSE / CHORUS only with two clear levels and the loud parts at most 60 % of the time, else PART A / B / C.
+- Within 1 bar F1 0.30 -> 0.39, within 1 beat 0.20 -> 0.28, labels 42.9 % -> 48.0 % (on the 75 % of the time now named).
+
 ## 7.12.2026: V93 / V94 / V95 SECTIONS (our answer to djay Pro 6's TrackSense), update at start, release vN Latest
 
 - Marko (7.12.2026): djay Pro 6 (Algoriddim, 1.12.2026, Mac/Windows) shows TrackSense: song sections coloured and named

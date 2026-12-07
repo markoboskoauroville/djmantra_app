@@ -54,7 +54,7 @@ Every change made with a finger shows a short message (a *toast*) above the cont
 
 ## 4b. Sections
 
-Every song is cut into its parts, each in its own colour: INTRO, VERSE, CHORUS, BRIDGE, BUILD-UP, DROP, BREAKDOWN, MAIN (the groove of a club track), OUTRO, AMBIENT. They show on the overview lanes and inside the big waveforms of the Phrasing tab.
+Every song is cut into its parts, each in its own colour: INTRO, VERSE, CHORUS, BRIDGE, BUILD-UP, DROP, BREAKDOWN, MAIN (the groove of a club track), OUTRO, AMBIENT. They show on the overview lanes and inside the big waveforms of the Phrasing tab. Each song is judged once as a club track (a steady four-on-the-floor kick: INTRO, BUILD-UP, DROP, BREAKDOWN, MAIN, OUTRO) or a song (INTRO, VERSE, CHORUS, BRIDGE, OUTRO), and keeps that choice. When verse and chorus would only be a guess, a song's parts are PART A, PART B, PART C instead: parts that sound alike share a letter. Rename them in the sheet when you know better; your names are kept.
 
 Tap the name at the right end of a deck's overview to open its **SECTIONS** sheet:
 

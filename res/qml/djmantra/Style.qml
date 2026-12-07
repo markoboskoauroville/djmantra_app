@@ -42,7 +42,11 @@ QtObject {
         "BREAKDOWN": "#46C9C0",
         "MAIN": "#8F9BD6",
         "OUTRO": "#4A6FC4",
-        "AMBIENT": "#7FD8FF"
+        "AMBIENT": "#7FD8FF",
+        // V96: a song's parts when verse / chorus would be a guess (alike parts share a letter)
+        "PART A": "#C9B27A",
+        "PART B": "#9AB0C9",
+        "PART C": "#C99AB8"
     })
     function sectionColor(name) {
         const c = sectionColors[name];
