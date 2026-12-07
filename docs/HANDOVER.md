@@ -24,6 +24,8 @@ account's **7-day usage limit was at "warning"** (resets Thu 2026-10-15 01:00 UT
 - Song mode: VERSE / CHORUS only with two clear levels and the loud parts at most 60 % of the time, else PART A / B / C.
 - V97: on the Pixel, Rej got its parts twice (club both times, kept: the vocabulary held) because the stored grid
   was older and the analyser made it again 2.6 s later; PhraseControl now waits (up to 30 s) for the new grid.
+  Tested on the Pixel (V97): Photosynthesis and Faithfulness (older grids) got one detection each, after the new grid;
+  Photosynthesis loaded again gave the same parts, "(song, kept)".
 - Pixel 7 (V96): the SECTIONS sheet follows the deck after NEXT / PREVIOUS PART (V95's fix, tested).
 - Within 1 bar F1 0.30 -> 0.39, within 1 beat 0.20 -> 0.28, labels 42.9 % -> 48.0 % (on the 75 % of the time now named).
 
