@@ -27,6 +27,7 @@ Window {
     property int page: 0 // 0 songs (the playlist), 1 phrasing, 2 mixer, 3 automix, 4 keys (Camelot wheel, key match)
     readonly property bool landscape: width > height
     property string overlay: "" // "", "menu"
+    property string sectionsDeck: "[Channel1]" // V93: the deck whose SECTIONS sheet is open
     property string libraryDeck: ""
     // the song list in front (the controller's BROWSE, a cover tap in
     // landscape); the tab to go back to when a song is loaded
@@ -490,6 +491,10 @@ Window {
                 height: window.landscape ? Math.max(26, decks.room * 0.25) : 26
                 group: "[Channel1]"
                 deckColor: Style.deck1
+                onEditSections: (deckGroup) => {
+                    window.sectionsDeck = deckGroup;
+                    window.overlay = "sections";
+                }
             }
 
             Overview {
@@ -500,6 +505,10 @@ Window {
                 height: window.landscape ? Math.max(26, decks.room * 0.25) : 26
                 group: "[Channel2]"
                 deckColor: Style.deck2
+                onEditSections: (deckGroup) => {
+                    window.sectionsDeck = deckGroup;
+                    window.overlay = "sections";
+                }
             }
         }
 
@@ -693,7 +702,9 @@ Window {
             anchors.right: parent.right
             active: window.overlay === "menu" || window.overlay === "settings" || window.overlay === "queues"
                     || window.overlay === "beatstats" || window.overlay === "roomeq" || window.overlay === "manual"
+                    || window.overlay === "sections"
             sourceComponent: window.overlay === "settings" ? settingsComponent
+                           : window.overlay === "sections" ? sectionsComponent
                            : window.overlay === "manual" ? manualComponent
                            : window.overlay === "roomeq" ? roomEqComponent
                            : window.overlay === "queues" ? queuesComponent
@@ -719,6 +730,15 @@ Window {
                 window.page = 4;
                 window.overlay = "";
             }
+            onDone: window.overlay = ""
+        }
+    }
+
+    Component {
+        id: sectionsComponent
+
+        SectionSheet {
+            group: window.sectionsDeck
             onDone: window.overlay = ""
         }
     }

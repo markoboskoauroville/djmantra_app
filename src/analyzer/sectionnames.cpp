@@ -18,6 +18,8 @@ constexpr double kFullWithinDb = 11.0;
 constexpr double kBeatlessDb = 9.0;
 constexpr double kBuildUpRiseDb = 4.3;
 constexpr size_t kFillBars = 4;
+// V93: the full parts of a song differ by at least this much before they are VERSE and CHORUS
+constexpr double kVerseChorusDb = 1.0;
 
 } // namespace
 
@@ -106,6 +108,44 @@ std::vector<std::pair<size_t, std::string>> name(const std::vector<Bar>& bars, s
         }
         out.emplace_back(part.from, label);
         previous = label;
+    }
+    // V93: a song without a breakdown (a song, not a club track): its full parts are VERSE (the
+    // quieter ones) and CHORUS (the louder ones) when their levels differ by kVerseChorusDb or more;
+    // a verse-level part after the second chorus that leads straight into a chorus is the BRIDGE.
+    // Measured only on the level, so it is a guess the user can correct (SECTIONS sheet).
+    bool club = false;
+    for (const auto& entry : out) {
+        club = club || entry.second == "BREAKDOWN" || entry.second == "BUILD-UP" ||
+                entry.second == "DROP";
+    }
+    if (!club && out.size() == parts.size()) {
+        double lo = 1e9;
+        double hi = -1e9;
+        int mains = 0;
+        for (size_t i = 0; i < out.size(); ++i) {
+            if (out[i].second == "MAIN") {
+                lo = std::min(lo, parts[i].energy);
+                hi = std::max(hi, parts[i].energy);
+                ++mains;
+            }
+        }
+        if (mains >= 2 && hi - lo >= kVerseChorusDb) {
+            const double middle = (lo + hi) / 2.0;
+            for (size_t i = 0; i < out.size(); ++i) {
+                if (out[i].second == "MAIN") {
+                    out[i].second = parts[i].energy >= middle ? "CHORUS" : "VERSE";
+                }
+            }
+            int choruses = 0;
+            for (size_t i = 0; i < out.size(); ++i) {
+                if (out[i].second == "CHORUS" && (i == 0 || out[i - 1].second != "CHORUS")) {
+                    ++choruses;
+                } else if (out[i].second == "VERSE" && choruses >= 2 && i + 1 < out.size() &&
+                        out[i + 1].second == "CHORUS") {
+                    out[i].second = "BRIDGE";
+                }
+            }
+        }
     }
     // Neighbours with the same name are one section (16 bars of MAIN, not four of 4)
     std::vector<std::pair<size_t, std::string>> merged;

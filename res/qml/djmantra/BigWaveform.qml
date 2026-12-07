@@ -62,6 +62,17 @@ Item {
         heightGain: root.thin ? (root.mirrored ? 0.62 : 0.66) : (root.mirrored ? 0.8 : 0.9)
         zoom: root.zoom
         showRoll: false
+        // V93 SECTIONS: the parts in colour inside the lane, their names at their starts (the
+        // same module as the overviews); deck 1's strip on top, deck 2's at the bottom
+        trackOverlay: Component {
+            SectionBands {
+                group: root.group
+                tint: 0.13
+                strip: 5
+                stripAtBottom: !root.upper && !root.mirrored
+                labelSize: 11
+            }
+        }
         width: root.width
         height: root.mirrored ? root.height : root.height * 2
         y: root.mirrored || root.upper ? 0 : -root.height

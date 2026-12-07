@@ -29,6 +29,8 @@ MixerPage 1.0 MixerPage.qml
 singleton Effects 1.0 Effects.qml
 NavBar 1.0 NavBar.qml
 Overview 1.0 Overview.qml
+SectionBands 1.0 SectionBands.qml
+SectionSheet 1.0 SectionSheet.qml
 PhrasingPage 1.0 PhrasingPage.qml
 SettingsPage 1.0 SettingsPage.qml
 ClockDisplay 1.0 ClockDisplay.qml

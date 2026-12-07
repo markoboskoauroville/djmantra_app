@@ -24,6 +24,9 @@ Item {
     // (round 18: diagonal lines in landscape)
     property real zoom: 0
     property bool showRoll: true
+    // V93: drawn over the whole song inside the moving lane (fills it: x = fraction of the song),
+    // e.g. DJ Mantra's section bands (djmantra/SectionBands.qml, set by BigWaveform.qml)
+    property Component trackOverlay: null
     // V9 djay Pro's look (DjayWaveformShader): the bands / the song's loudest level
     // (Mixxx.DJMantra.waveformLevel) and how far the loud parts reach
     property real levelGain: 1.0
@@ -284,6 +287,12 @@ Item {
                 anchors.fill: parent
                 visible: djayShader.status === ShaderEffect.Error
                 visualGain: Math.max(1, root.levelGain) * 1.5
+            }
+
+            Loader {
+                anchors.fill: parent
+                active: root.trackOverlay !== null
+                sourceComponent: root.trackOverlay
             }
 
             Shape {

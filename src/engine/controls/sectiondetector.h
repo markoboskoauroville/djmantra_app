@@ -112,6 +112,13 @@ struct NamedSection {
 void saveNamedSections(const QString& trackLocation, const QList<NamedSection>& sections);
 QList<NamedSection> loadNamedSections(const QString& trackLocation);
 bool hasNamedSections(const QString& trackLocation);
+/// V93 SECTIONS (the user's own): sections the user corrected in the SECTIONS sheet (renamed,
+/// moved, deleted, added), kept per song beside the analysis (sections/<md5>.edit.json). When they
+/// exist they win over every finder; clearEditedSections() goes back to the detected ones.
+void saveEditedSections(const QString& trackLocation, const QList<NamedSection>& sections);
+QList<NamedSection> loadEditedSections(const QString& trackLocation);
+bool hasEditedSections(const QString& trackLocation);
+void clearEditedSections(const QString& trackLocation);
 /// Each deck's section names, in the order of publishSections() (empty when unnamed)
 void publishSectionNames(const QString& group, const QStringList& names);
 QStringList publishedSectionNames(const QString& group);

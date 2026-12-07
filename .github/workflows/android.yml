@@ -325,7 +325,9 @@ jobs:
       # only CMakeLists.txt: the version (V1, V2 ...) for the file names
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: CMakeLists.txt
+          sparse-checkout: |
+            CMakeLists.txt
+            packaging/android/WHATSNEW.txt
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v4
         with:
@@ -364,3 +366,16 @@ jobs:
           Install: open the file on the phone and allow installing from this source, or \`adb install -r <file>\`. Signed with the public test key, so it updates in place over earlier test builds.
 
           Commit: ${GITHUB_SHA}"
+          # V93 (update-at-start, Marko 14.11.2026; release marked Latest): a green build of main is
+          # also the release vN, marked Latest. The app's updater (AppUpdater.java) reads GitHub's
+          # Latest release and offers it when N is greater than its own V number.
+          if [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            N="${VERSION#V}"
+            gh release delete "v$N" --cleanup-tag --yes || true
+            gh release create "v$N" \
+              "out/DJMantra-${VERSION}-${SHORT}-phone-arm64.apk" \
+              "out/DJMantra-${VERSION}-${SHORT}-emulator-x86_64.apk" \
+              --latest --target "$GITHUB_SHA" \
+              --title "DJ Mantra ${VERSION}" \
+              --notes-file packaging/android/WHATSNEW.txt
+          fi

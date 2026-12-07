@@ -28,6 +28,26 @@ QtObject {
     readonly property color marked: "#FFFFFF"
     readonly property color orange: fire        // CUE
     readonly property color red: fire
+    // V93 SECTIONS: one colour per kind of song part, the app's own (the element colours and
+    // their neighbours on this navy), used by every view that shows sections (SectionBands.qml)
+    readonly property var sectionTypes: ["INTRO", "VERSE", "CHORUS", "BRIDGE", "BUILD-UP", "DROP",
+                                         "BREAKDOWN", "MAIN", "OUTRO", "AMBIENT"]
+    readonly property var sectionColors: ({
+        "INTRO": "#5AA2F0",      // water
+        "VERSE": "#6CCB72",      // earth
+        "CHORUS": "#FF8FB8",
+        "BRIDGE": "#B48CFF",     // neural
+        "BUILD-UP": "#FFA94D",
+        "DROP": "#FF6B5E",       // fire
+        "BREAKDOWN": "#46C9C0",
+        "MAIN": "#8F9BD6",
+        "OUTRO": "#4A6FC4",
+        "AMBIENT": "#7FD8FF"
+    })
+    function sectionColor(name) {
+        const c = sectionColors[name];
+        return c !== undefined ? c : "#6B76A8";
+    }
     readonly property int gap: 6
     readonly property int radius: 10
 }

@@ -815,14 +815,66 @@ namespace {
 
 QHash<QString, QStringList> s_sectionNames;
 
-QString namedSectionsFile(const QString& trackLocation) {
+QString namedSectionsFile(const QString& trackLocation, const QString& suffix = QStringLiteral(".json")) {
     const QString hash = QString::fromLatin1(
             QCryptographicHash::hash(trackLocation.toUtf8(), QCryptographicHash::Md5).toHex());
     return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
-            QStringLiteral("/sections/") + hash + QStringLiteral(".json");
+            QStringLiteral("/sections/") + hash + suffix;
+}
+
+QString editedSuffix() {
+    return QStringLiteral(".edit.json");
+}
+
+void writeSections(const QString& path, const QString& trackLocation, const QList<NamedSection>& sections) {
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QJsonArray list;
+    for (const auto& section : sections) {
+        list.append(QJsonArray{section.secs, section.name, section.bars});
+    }
+    QSaveFile file(path);
+    if (file.open(QIODevice::WriteOnly)) {
+        file.write(QJsonDocument(QJsonObject{{QStringLiteral("location"), trackLocation},
+                                         {QStringLiteral("sections"), list}})
+                           .toJson(QJsonDocument::Compact));
+        file.commit();
+    }
+}
+
+QList<NamedSection> readSections(const QString& path, const QString& trackLocation) {
+    QList<NamedSection> sections;
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        return sections;
+    }
+    const QJsonObject object = QJsonDocument::fromJson(file.readAll()).object();
+    if (object.value(QStringLiteral("location")).toString() != trackLocation) {
+        return sections;
+    }
+    for (const auto& item : object.value(QStringLiteral("sections")).toArray()) {
+        const QJsonArray entry = item.toArray();
+        sections.append({entry.at(0).toDouble(), entry.at(1).toString(), entry.at(2).toInt()});
+    }
+    return sections;
 }
 
 } // namespace
+
+void saveEditedSections(const QString& trackLocation, const QList<NamedSection>& sections) {
+    writeSections(namedSectionsFile(trackLocation, editedSuffix()), trackLocation, sections);
+}
+
+QList<NamedSection> loadEditedSections(const QString& trackLocation) {
+    return readSections(namedSectionsFile(trackLocation, editedSuffix()), trackLocation);
+}
+
+bool hasEditedSections(const QString& trackLocation) {
+    return QFileInfo::exists(namedSectionsFile(trackLocation, editedSuffix()));
+}
+
+void clearEditedSections(const QString& trackLocation) {
+    QFile::remove(namedSectionsFile(trackLocation, editedSuffix()));
+}
 
 void saveNamedSections(const QString& trackLocation, const QList<NamedSection>& sections) {
     const QString path = namedSectionsFile(trackLocation);

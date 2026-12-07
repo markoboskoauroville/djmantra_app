@@ -103,3 +103,26 @@ TEST(RbxAnalysisTest, namesAsOnMarkosPage) {
     EXPECT_EQ("OUTRO", named[5].second);
     EXPECT_EQ(96u, named[5].first);
 }
+
+TEST(RbxAnalysisTest, versesAndChorusesInASongWithoutBreakdown) {
+    using djmantra::sections::Bar;
+    std::vector<Bar> bars;
+    // 8 quiet bars, then verse / chorus / verse / chorus / verse / chorus (16 bars each, the
+    // choruses 3 dB louder), 8 quiet bars; the beat never stops
+    for (int b = 0; b < 112; ++b) {
+        const bool quiet = b < 8 || b >= 104;
+        const bool chorus = !quiet && ((b - 8) / 16) % 2 == 1;
+        bars.push_back({quiet ? -14.0 : (chorus ? 0.0 : -3.0), 0.0, 0.0});
+    }
+    const auto named = djmantra::sections::name(bars, {8, 24, 40, 56, 72, 88, 104});
+    ASSERT_EQ(8u, named.size());
+    EXPECT_EQ("INTRO", named[0].second);
+    EXPECT_EQ("VERSE", named[1].second);
+    EXPECT_EQ("CHORUS", named[2].second);
+    EXPECT_EQ("VERSE", named[3].second);
+    EXPECT_EQ("CHORUS", named[4].second);
+    EXPECT_EQ("BRIDGE", named[5].second);
+    EXPECT_EQ(72u, named[5].first);
+    EXPECT_EQ("CHORUS", named[6].second);
+    EXPECT_EQ("OUTRO", named[7].second);
+}

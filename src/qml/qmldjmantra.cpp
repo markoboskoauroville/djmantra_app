@@ -233,7 +233,20 @@ QmlDJMantra::QmlDJMantra(UserSettingsPointer pConfig, QObject* pParent)
     connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
         if (state == Qt::ApplicationActive) {
             hideBars();
+            // V93: back from "Allow from this source", the update installs on
+            QJniObject::callStaticMethod<void>("com/djmantra/app/AppUpdater",
+                    "resume",
+                    "(Landroid/content/Context;)V",
+                    QNativeInterface::QAndroidApplication::context().object());
         }
+    });
+    // V93 (update-at-start, Marko 14.11.2026): asks to update when a newer release is out; 8 s after
+    // the start, when the first-start install of skins and mappings is done
+    QTimer::singleShot(8000, this, [] {
+        QJniObject::callStaticMethod<void>("com/djmantra/app/AppUpdater",
+                "checkAtStart",
+                "(Landroid/content/Context;)V",
+                QNativeInterface::QAndroidApplication::context().object());
     });
     qApp->installEventFilter(this);
     // A song without a genre: looked up online (round 18)
@@ -710,6 +723,53 @@ bool QmlDJMantra::barsVisible() const {
 
 QStringList QmlDJMantra::sectionNames(const QString& group) const {
     return djmantra::publishedSectionNames(group);
+}
+
+bool QmlDJMantra::saveSections(const QString& group, const QVariantList& secs, const QStringList& names) {
+    const TrackPointer pTrack = PlayerInfo::instance().getTrackInfo(group);
+    if (!pTrack || secs.size() != names.size() || secs.isEmpty()) {
+        return false;
+    }
+    QList<djmantra::NamedSection> list;
+    for (int i = 0; i < secs.size(); ++i) {
+        list.append({std::max(0.0, secs.at(i).toDouble()), names.at(i), 0});
+    }
+    std::sort(list.begin(), list.end(), [](const auto& a, const auto& b) { return a.secs < b.secs; });
+    djmantra::saveEditedSections(pTrack->getLocation(), list);
+    qInfo().noquote() << "Sections: edited by the user" << group << list.size();
+    ControlObject::set(ConfigKey(group, QStringLiteral("section_reload")), 1);
+    ControlObject::set(ConfigKey(group, QStringLiteral("section_reload")), 0);
+    return true;
+}
+
+void QmlDJMantra::resetSections(const QString& group) {
+    const TrackPointer pTrack = PlayerInfo::instance().getTrackInfo(group);
+    if (!pTrack) {
+        return;
+    }
+    djmantra::clearEditedSections(pTrack->getLocation());
+    qInfo().noquote() << "Sections: back to the detected ones" << group;
+    ControlObject::set(ConfigKey(group, QStringLiteral("section_reload")), 1);
+    ControlObject::set(ConfigKey(group, QStringLiteral("section_reload")), 0);
+}
+
+bool QmlDJMantra::sectionsEdited(const QString& group) const {
+    const TrackPointer pTrack = PlayerInfo::instance().getTrackInfo(group);
+    return pTrack && djmantra::hasEditedSections(pTrack->getLocation());
+}
+
+double QmlDJMantra::sectionSnap(const QString& group, double secs, int beats) const {
+    const TrackPointer pTrack = PlayerInfo::instance().getTrackInfo(group);
+    const mixxx::BeatsPointer pBeats = pTrack ? pTrack->getBeats() : mixxx::BeatsPointer();
+    const double rate = pTrack ? static_cast<double>(pTrack->getSampleRate()) : 0.0;
+    if (!pBeats || rate <= 0) {
+        return secs;
+    }
+    auto beat = pBeats->findClosestBeat(mixxx::audio::FramePos(std::max(0.0, secs) * rate));
+    if (beat.isValid() && beats != 0) {
+        beat = pBeats->findNthBeat(beat, beats > 0 ? beats + 1 : beats - 1);
+    }
+    return beat.isValid() ? std::max(0.0, beat.value() / rate) : secs;
 }
 
 QVariantList QmlDJMantra::sections(const QString& group) const {

@@ -288,6 +288,16 @@ class QmlDJMantra : public QObject {
     Q_INVOKABLE QVariantList sections(const QString& group) const;
     /// V91: the names of those sections (INTRO, BREAKDOWN, BUILD-UP, DROP, MAIN, OUTRO), or empty
     Q_INVOKABLE QStringList sectionNames(const QString& group) const;
+    /// V93 SECTIONS sheet: the user's own sections for the deck's song (seconds, names), kept per
+    /// song (sectiondetector.h saveEditedSections) and shown at once; false without a song
+    Q_INVOKABLE bool saveSections(const QString& group, const QVariantList& secs, const QStringList& names);
+    /// Back to the detected sections (the user's own are deleted)
+    Q_INVOKABLE void resetSections(const QString& group);
+    /// Whether the deck's song has the user's own sections
+    Q_INVOKABLE bool sectionsEdited(const QString& group) const;
+    /// `secs` on the deck's beat grid: the closest beat, then `beats` beats on (negative: back);
+    /// `secs` itself without a grid
+    Q_INVOKABLE double sectionSnap(const QString& group, double secs, int beats) const;
     /// Writes a line to the app's log (the phone tests read it)
     Q_INVOKABLE void log(const QString& text) const;
     // Sets any control (effect unit routing from FxBar.qml); false if it does not exist.

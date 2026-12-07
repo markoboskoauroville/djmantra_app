@@ -17,6 +17,7 @@ class ControlProxy;
 class ControlPushButton;
 namespace djmantra {
 struct SectionOptions;
+struct NamedSection;
 } // namespace djmantra
 
 /// DJ Mantra: where the deck is in its phrase, one count per beat, for the
@@ -40,6 +41,9 @@ struct SectionOptions;
 ///   section_jump     button: to the start of the next section (a found
 ///                    change or a cue), the same place within the beat
 ///                    while playing, exactly on the beat while stopped
+///   section_jump_prev  button (V93): to the start of the current section, or of the one
+///                    before when the current one started less than two beats ago
+///   section_reload   button (V93): the sections again (after the user edited them)
 ///   section_found    1: section_beats_left counts to a section start (a
 ///                    change found in the arrangement, intro / outro
 ///                    markers, hot cues); 0: to the end of the track
@@ -97,6 +101,8 @@ class PhraseControl : public EngineControl {
     void slotSetOne(double value);
     void slotJump(double value);
     void slotSectionJump(double value);
+    void slotSectionJumpPrev(double value);
+    void slotSectionReload(double value);
     void slotParametersChanged(double);
     void slotSectionOptionsChanged(double);
 
@@ -104,6 +110,13 @@ class PhraseControl : public EngineControl {
     mixxx::audio::FramePos anchor() const;
     djmantra::SectionOptions sectionOptions() const;
     void updateSection(mixxx::audio::FramePos position);
+    /// Seeks to a section start: the same place within the beat while playing
+    void seekToSection(mixxx::audio::FramePos sectionStart, const QString& what);
+    /// Publishes sections that carry their names (the user's own, or rbxport's)
+    void publishNamedSections(const QList<djmantra::NamedSection>& named,
+            mixxx::audio::FramePos end,
+            double sampleRate,
+            const QString& source);
 
     std::unique_ptr<ControlObject> m_pBeatInPhrase;
     std::unique_ptr<ControlObject> m_pPhraseLength;
@@ -120,6 +133,8 @@ class PhraseControl : public EngineControl {
     // starts at 1.1 on every section (Marko, 12.10.2026)
     std::unique_ptr<ControlObject> m_pSectionBeat;
     std::unique_ptr<ControlPushButton> m_pSectionJump;
+    std::unique_ptr<ControlPushButton> m_pSectionJumpPrev;
+    std::unique_ptr<ControlPushButton> m_pSectionReload;
     // How many sections the detection found (-1: not yet): the interface
     // reads them (djmantra::publishedSections) when this changes
     std::unique_ptr<ControlObject> m_pSectionCount;

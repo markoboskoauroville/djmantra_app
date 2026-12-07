@@ -26,7 +26,7 @@ The top half is always the same, whatever tab is open:
 - **Transport**: SYNC, CUE, PLAY / PAUSE and NEXT for each deck.
 - **Modes**: AUTOMIX, EQ, TEMPO BLEND, AUTO PHASE and the beats selector (8 / 16 / 32).
 - **The matrix display**: per deck the time left, the countdown to the next section and the bar.beat, with the running phrase lights.
-- **Overview lanes**: each song's whole waveform, with its sections.
+- **Overview lanes**: each song's whole waveform, with its sections in colour and named; at the right end of each lane the part the deck is in and the bars left to the next one. Tap it for the **SECTIONS** sheet (section 4b).
 - **Crossfader** at the bottom, then the five tabs: **Songs, Phrasing, Mixer, AutoMix, Keys**. The controller's pad-mode buttons switch the same tabs.
 
 Every change made with a finger shows a short message (a *toast*) above the controls, because the finger covers what it moves. Every long press is 1 second. Nothing snaps: resets and automatic moves glide.
@@ -51,6 +51,17 @@ Every change made with a finger shows a short message (a *toast*) above the cont
 - The two decks' scrolling waveforms, one over the other, with the same zoom (**+ / −**), so the beats line up by eye. Bar lines are numbered.
 - **Phrase pads 1–8** for each deck: the lit pad is the current beat of the 8-beat phrase. On a stopped deck, tap pad N to start it from its phrase beat N, in time with the other deck.
 - Drag the waveform to move through the song.
+
+## 4b. Sections
+
+Every song is cut into its parts, each in its own colour: INTRO, VERSE, CHORUS, BRIDGE, BUILD-UP, DROP, BREAKDOWN, MAIN (the groove of a club track), OUTRO, AMBIENT. They show on the overview lanes and inside the big waveforms of the Phrasing tab.
+
+Tap the name at the right end of a deck's overview to open its **SECTIONS** sheet:
+
+- **◀ PREVIOUS PART** and **NEXT PART ▶**: the deck jumps to the start of the part, in time with the beat while it plays (pressed again within two beats, PREVIOUS goes one part further back). Holding the deck's NEXT button does the same as NEXT PART.
+- **LOOP PART**: the part the deck is in plays as a loop; tap again to go on.
+- Tap a part in the song to choose it, then correct it: **WHAT IT IS** renames it, **WHERE IT STARTS** moves its start by a beat or a bar, **NEW PART AT PLAY LINE** splits the part where the deck is, **DELETE PART** joins it to the part before, **GO TO PART** moves the deck there.
+- Every change is kept for that song. **BACK TO DETECTED** forgets your changes.
 
 ## 5. Mixer
 
@@ -205,7 +216,7 @@ Each song is analysed once, in the background, and the results are kept in the l
 
 - **Beats and BPM**: rbxport's beat grid (from rbxport by Chris Le, an open-source rekordbox replacement, ported into the app): one tempo per song, every beat placed on the attack of the kick drum to the millisecond, beat 1 found where the music changes on the bar line. On 83 test songs it matches rekordbox's grid on 90 % of them (the earlier tracker 67 %). Settings → RBXPORT GRID switches back to the older Queen Mary tracker.
 - **Key**: shown in Camelot notation (8A, 11B ...) for harmonic mixing.
-- **Sections**: where the arrangement changes (bass in or out, vocals in or out, a new pattern), found along the beat grid, and **named as on djmantra.pages.dev**: INTRO, BREAKDOWN (the beat stops: the kick 9 dB under its usual level for 4 bars or more), BUILD-UP (the highs rising into the return), DROP (the beat comes back), MAIN and OUTRO; AMBIENT for a song without a beat. The names show on the overview lanes. Settings chooses how sections are found (the default, or rbxport's phrase starts, which matched rekordbox's phrases less well on the test songs) and how many.
+- **Sections**: where the arrangement changes (bass in or out, vocals in or out, a new pattern), found along the beat grid, and **named as on djmantra.pages.dev**: INTRO, BREAKDOWN (the beat stops: the kick 9 dB under its usual level for 4 bars or more), BUILD-UP (the highs rising into the return), DROP (the beat comes back), MAIN and OUTRO; AMBIENT for a song without a beat. The names show on the overview lanes. Since V93, in a song without a breakdown (a song rather than a club track) the full parts are called VERSE (the quieter) or CHORUS (the louder) by their level, and a verse-level part after the second chorus that leads into a chorus is the BRIDGE: a guess from loudness alone, which you can correct in the SECTIONS sheet. Settings chooses how sections are found (the default, or rbxport's phrase starts, which matched rekordbox's phrases less well on the test songs) and how many.
 - **Loudness**: every song is normalised so its peak sits at **−1 dBFS** (quiet songs raised, loud ones lowered, within ×¼ … ×8), so songs play equally loud and the faders set the volume. There is no GAIN knob.
 
 ## 16. The waveforms

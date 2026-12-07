@@ -29,6 +29,8 @@ struct Bar {
 ///   is beatless for half its bars is a BREAKDOWN (a shorter one is a fill)
 /// - the last bars of a breakdown are a BUILD-UP when the highs rise 4 dB or more into the return
 /// - the first part with the beat after a breakdown is the DROP; every other one MAIN
+/// - V93: in a song with no breakdown the full parts are VERSE / CHORUS by level, BRIDGE after the
+///   second chorus (see sectionnames.cpp)
 /// - neighbours with the same name are merged into one section
 std::vector<std::pair<size_t, std::string>> name(const std::vector<Bar>& bars, std::vector<size_t> startBars);
 

@@ -22,13 +22,17 @@ Rectangle {
 
     property string group
     property color deckColor: Style.deck1
-    property var sections: []
-    // V91: their names (rbxport + the page's names), "" where unnamed
-    property var sectionNames: []
+    // V93: the parts come from the one SECTIONS module (SectionBands.qml)
+    readonly property var sections: bands.sections
+    readonly property var sectionNames: bands.names
+    // V93: the section chip at the right end was tapped: the deck's SECTIONS sheet
+    signal editSections(string group)
     // the play position, 10 times a second (round 20: CPU ~75 % of a core:
     // the overviews' play line moved with every engine update, ~47 a second,
     // so the whole window was drawn again and again)
     property real shownPos: 0
+    // V93: the song's width (the section chip takes the right end)
+    readonly property real trackWidth: Math.max(0, width - chip.width)
 
     Timer {
         interval: 100
@@ -53,38 +57,10 @@ Rectangle {
 
     Mixxx.ControlProxy { id: position; group: root.group; key: "playposition"; maxRate: 10 }
     Mixxx.ControlProxy { id: loaded; group: root.group; key: "track_loaded" }
-    Mixxx.ControlProxy {
-        group: root.group
-        key: "section_count"
-        onValueChanged: {
-            root.sections = Mixxx.DJMantra.sections(root.group);
-            root.sectionNames = Mixxx.DJMantra.sectionNames(root.group);
-        }
-        Component.onCompleted: {
-            root.sections = Mixxx.DJMantra.sections(root.group);
-            root.sectionNames = Mixxx.DJMantra.sectionNames(root.group);
-        }
-    }
-
-    Repeater {
-        // the sections: every second one a lighter band
-        model: loaded.value > 0 ? root.sections.length : 0
-
-        Rectangle {
-            required property int index
-            readonly property real start: root.sections[index]
-            readonly property real end: index + 1 < root.sections.length ? root.sections[index + 1] : 1
-
-            visible: index % 2 === 0
-            x: start * root.width
-            width: Math.max(0, (end - start) * root.width)
-            height: root.height
-            color: "#262626" // a lighter band, not a colour: djay's colours stay true
-        }
-    }
 
     Mixxx.WaveformOverview {
         anchors.fill: parent
+        anchors.rightMargin: chip.width
         player: Mixxx.PlayerManager.getPlayer(root.group)
         channels: Mixxx.WaveformOverview.Channels.LeftChannel
         // V9 (Marko 13.10.2026: "djay algorithm waveform shape is paramount"):
@@ -99,6 +75,19 @@ Rectangle {
         colorHigh: "#8fc1ff"
     }
 
+    SectionBands {
+        // V93: each part in its colour, a strip along the top and its name (the next one in the accent)
+        id: bands
+
+        anchors.fill: parent
+        anchors.rightMargin: chip.width
+        group: root.group
+        tint: 0.2
+        strip: 3
+        highlighted: root.next
+        z: 1
+    }
+
     Repeater {
         // the frames: a white line at each section change, the next one
         // thick and yellow
@@ -108,7 +97,7 @@ Rectangle {
             required property int index
             readonly property bool upcoming: index === root.next
 
-            x: root.sections[index] * root.width - width / 2
+            x: root.sections[index] * root.trackWidth - width / 2
             width: upcoming ? 4 : 2
             height: root.height
             color: upcoming ? Style.accent : "#ffffff"
@@ -116,32 +105,10 @@ Rectangle {
         }
     }
 
-    Repeater {
-        // V91: each section's name at its start, where there is room for it
-        model: loaded.value > 0 ? root.sectionNames.length : 0
-
-        Text {
-            required property int index
-            readonly property real start: root.sections[index] || 0
-            readonly property real end: index + 1 < root.sections.length ? root.sections[index + 1] : 1
-
-            visible: (end - start) * root.width > implicitWidth + 6
-            x: start * root.width + 3
-            y: 1
-            z: 4
-            text: root.sectionNames[index]
-            color: index === root.next ? Style.accent : "#e6ffffff"
-            font.pixelSize: 9
-            font.bold: true
-            style: Text.Outline
-            styleColor: "#cc000000"
-        }
-    }
-
     Rectangle {
         // the part already played, dimmed
         visible: loaded.value > 0
-        width: root.shownPos * root.width
+        width: root.shownPos * root.trackWidth
         height: root.height
         color: "#99000000"
         z: 3
@@ -149,7 +116,7 @@ Rectangle {
 
     Rectangle {
         visible: loaded.value > 0
-        x: root.shownPos * root.width - 1.5
+        x: root.shownPos * root.trackWidth - 1.5
         width: 3
         height: root.height
         color: "#ffffff"
@@ -174,6 +141,7 @@ Rectangle {
         property bool scrubbing: false
 
         anchors.fill: parent
+        anchors.rightMargin: chip.width
         enabled: loaded.value > 0
         preventStealing: true
 
@@ -199,5 +167,64 @@ Rectangle {
             scrubbing = false;
         }
         onCanceled: scrubbing = false
+    }
+
+    Mixxx.ControlProxy { id: beatsLeft; group: root.group; key: "section_beats_left" }
+    Mixxx.ControlProxy { id: perBar; group: root.group; key: "beats_per_bar" }
+
+    Rectangle {
+        // V93: the part the deck is in, in its colour, and the bars to the next one (a section
+        // meter); a tap opens the deck's SECTIONS sheet (jump, loop, correct)
+        id: chip
+
+        readonly property int current: loaded.value > 0
+                ? (root.next > 0 ? root.next - 1 : (root.next === 0 ? -1 : root.sections.length - 1)) : -1
+        readonly property string name: current >= 0 ? (root.sectionNames[current] || "") : ""
+        readonly property int bars: beatsLeft.value >= 0
+                ? Math.ceil(beatsLeft.value / Math.max(1, perBar.value > 0 ? perBar.value : 4)) : -1
+
+        objectName: "sectionChip" + (root.group === "[Channel2]" ? 2 : 1)
+        anchors.right: parent.right
+        width: Math.min(78, Math.max(56, root.width * 0.16))
+        height: root.height
+        z: 6
+        color: chipArea.pressed ? Style.pressed : Style.tile
+        border.color: chip.name !== "" ? Style.sectionColor(chip.name) : Style.line
+        border.width: 1
+        radius: 4
+
+        Rectangle {
+            width: 4
+            height: parent.height
+            color: chip.name !== "" ? Style.sectionColor(chip.name) : "transparent"
+        }
+
+        Text {
+            anchors.fill: parent
+            anchors.leftMargin: 7
+            anchors.rightMargin: 3
+            verticalAlignment: Text.AlignVCenter
+            horizontalAlignment: Text.AlignLeft
+            fontSizeMode: Text.Fit
+            minimumPixelSize: 7
+            font.pixelSize: Math.min(12, root.height * 0.45)
+            font.bold: true
+            color: Style.text
+            maximumLineCount: root.height >= 34 ? 2 : 1
+            wrapMode: Text.WordWrap
+            text: loaded.value <= 0 ? "SECTIONS"
+                : chip.name === "" ? (root.sections.length > 0 ? "SECTIONS" : "…")
+                : chip.name + (chip.bars >= 0 ? " " + chip.bars : "")
+        }
+
+        MouseArea {
+            id: chipArea
+
+            anchors.fill: parent
+            onClicked: {
+                Mixxx.DJMantra.log("sections sheet " + root.group);
+                root.editSections(root.group);
+            }
+        }
     }
 }

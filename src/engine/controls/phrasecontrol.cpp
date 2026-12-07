@@ -40,6 +40,10 @@ PhraseControl::PhraseControl(const QString& group, UserSettingsPointer pConfig)
           m_pSectionFound(std::make_unique<ControlObject>(ConfigKey(group, "section_found"))),
           m_pSectionBeat(std::make_unique<ControlObject>(ConfigKey(group, "section_beat"))),
           m_pSectionJump(std::make_unique<ControlPushButton>(ConfigKey(group, "section_jump"))),
+          m_pSectionJumpPrev(
+                  std::make_unique<ControlPushButton>(ConfigKey(group, "section_jump_prev"))),
+          m_pSectionReload(
+                  std::make_unique<ControlPushButton>(ConfigKey(group, "section_reload"))),
           m_pSectionCount(std::make_unique<ControlObject>(ConfigKey(group, "section_count"))) {
     m_pSectionCount->setReadOnly();
     m_pSectionCount->forceSet(-1);
@@ -62,6 +66,14 @@ PhraseControl::PhraseControl(const QString& group, UserSettingsPointer pConfig)
             &ControlObject::valueChanged,
             this,
             &PhraseControl::slotSectionJump);
+    connect(m_pSectionJumpPrev.get(),
+            &ControlObject::valueChanged,
+            this,
+            &PhraseControl::slotSectionJumpPrev);
+    connect(m_pSectionReload.get(),
+            &ControlObject::valueChanged,
+            this,
+            &PhraseControl::slotSectionReload);
     connect(m_pPhraseLength.get(),
             &ControlObject::valueChanged,
             this,
@@ -206,29 +218,21 @@ void PhraseControl::slotDetectSections() {
     }
     const auto end = mixxx::audio::FramePos::fromEngineSamplePos(m_pTrackSamples->get());
     const djmantra::SectionOptions options = sectionOptions();
+    // V93: the user's own sections (corrected in the SECTIONS sheet) win over every finder
+    if (pTrack->getSampleRate() > 0) {
+        const auto edited = djmantra::loadEditedSections(pTrack->getLocation());
+        if (!edited.isEmpty()) {
+            m_detectTries = 1000;
+            publishNamedSections(edited, end, pTrack->getSampleRate(), QStringLiteral("edited"));
+            return;
+        }
+    }
     // V91: the sections rbxport found and named while it analysed the song (when it did)
     if (options.algorithm == djmantra::SectionAlgorithm::kRbxport) {
         const auto named = djmantra::loadNamedSections(pTrack->getLocation());
         if (!named.isEmpty() && pTrack->getSampleRate() > 0) {
             m_detectTries = 1000;
-            QList<mixxx::audio::FramePos> positions;
-            QList<double> fractions;
-            QStringList names;
-            QStringList log;
-            for (const auto& section : named) {
-                const mixxx::audio::FramePos position(section.secs * pTrack->getSampleRate());
-                positions.append(position);
-                fractions.append(end.value() > 0 ? position.value() / end.value() : 0.0);
-                names.append(section.name);
-                log << QStringLiteral("%1 %2 (%3 bars)").arg(section.secs, 0, 'f', 1).arg(section.name).arg(section.bars);
-            }
-            std::atomic_store(&m_pSections,
-                    std::make_shared<const QList<mixxx::audio::FramePos>>(positions));
-            djmantra::publishSections(getGroup(), fractions);
-            djmantra::publishSectionNames(getGroup(), names);
-            m_pSectionCount->forceSet(positions.size());
-            qInfo().noquote() << "Sections:" << getGroup() << positions.size()
-                              << "named (rbxport):" << log.join(QStringLiteral(", "));
+            publishNamedSections(named, end, pTrack->getSampleRate(), QStringLiteral("rbxport"));
             return;
         }
     }
@@ -255,6 +259,7 @@ void PhraseControl::slotDetectSections() {
     }
     djmantra::publishSections(getGroup(), fractions);
     djmantra::publishSectionNames(getGroup(), names);
+    m_pSectionCount->forceSet(-1); // V93: a list of the same length is read again too
     m_pSectionCount->forceSet(sections.size());
     QStringList at;
     for (const auto& position : sections) {
@@ -272,6 +277,39 @@ void PhraseControl::slotDetectSections() {
                                          djmantra::sectionAlgorithmName(options.algorithm))
                                  .arg(options.sensitivity)
                                  .arg(strong.join(QStringLiteral(" ")));
+}
+
+void PhraseControl::publishNamedSections(const QList<djmantra::NamedSection>& named,
+        mixxx::audio::FramePos end,
+        double sampleRate,
+        const QString& source) {
+    QList<mixxx::audio::FramePos> positions;
+    QList<double> fractions;
+    QStringList names;
+    QStringList log;
+    for (const auto& section : named) {
+        const mixxx::audio::FramePos position(section.secs * sampleRate);
+        positions.append(position);
+        fractions.append(end.value() > 0 ? position.value() / end.value() : 0.0);
+        names.append(section.name);
+        log << QStringLiteral("%1 %2").arg(section.secs, 0, 'f', 1).arg(section.name);
+    }
+    std::atomic_store(&m_pSections,
+            std::make_shared<const QList<mixxx::audio::FramePos>>(positions));
+    djmantra::publishSections(getGroup(), fractions);
+    djmantra::publishSectionNames(getGroup(), names);
+    m_pSectionCount->forceSet(-1); // a list of the same length is read again too
+    m_pSectionCount->forceSet(positions.size());
+    qInfo().noquote() << "Sections:" << getGroup() << positions.size() << QStringLiteral("named (%1):").arg(source)
+                      << log.join(QStringLiteral(", "));
+}
+
+void PhraseControl::slotSectionReload(double value) {
+    if (value <= 0 || !m_pSectionTrack) {
+        return;
+    }
+    m_detectTries = 0;
+    slotDetectSections();
 }
 
 void PhraseControl::slotParametersChanged(double) {
@@ -569,17 +607,52 @@ void PhraseControl::slotSectionJump(double value) {
     if (value <= 0) {
         return;
     }
-    const mixxx::BeatsPointer pBeats = m_pBeats;
     const double next = m_nextSection;
-    if (!pBeats || !m_position.isValid() || next < 0) {
+    if (!m_pBeats || !m_position.isValid() || next < 0) {
         qInfo() << getGroup() << "jump: no section change ahead";
         return;
     }
-    const auto section = pBeats->findClosestBeat(mixxx::audio::FramePos::fromEngineSamplePos(next));
-    const auto prev = pBeats->findPrevBeat(m_position);
-    if (!section.isValid()) {
+    seekToSection(mixxx::audio::FramePos::fromEngineSamplePos(next), QStringLiteral("next"));
+}
+
+void PhraseControl::slotSectionJumpPrev(double value) {
+    if (value <= 0) {
         return;
     }
+    const mixxx::BeatsPointer pBeats = m_pBeats;
+    const auto pSections = std::atomic_load(&m_pSections);
+    if (!pBeats || !m_position.isValid() || !pSections || pSections->isEmpty()) {
+        qInfo() << getGroup() << "jump back: no sections";
+        return;
+    }
+    // V93: the start of the section the deck is in; within its first two beats the one before
+    // (as a music player's "previous": a second press goes one further back)
+    double beatLength = 0;
+    mixxx::audio::FramePos prev;
+    mixxx::audio::FramePos next;
+    if (pBeats->findPrevNextBeats(m_position, &prev, &next, true) && prev.isValid() &&
+            next.isValid()) {
+        beatLength = next - prev;
+    }
+    auto start = prevSection(pBeats, m_position, *pSections);
+    if (start.isValid() && beatLength > 0 && m_position - start < 2 * beatLength) {
+        const auto before = prevSection(pBeats, start - 2 * beatLength, *pSections);
+        start = before.isValid() ? before : mixxx::audio::kStartFramePos;
+    }
+    if (!start.isValid()) {
+        start = mixxx::audio::kStartFramePos;
+    }
+    seekToSection(start, QStringLiteral("previous"));
+}
+
+void PhraseControl::seekToSection(mixxx::audio::FramePos sectionStart, const QString& what) {
+    const mixxx::BeatsPointer pBeats = m_pBeats;
+    if (!pBeats || !m_position.isValid() || !sectionStart.isValid()) {
+        return;
+    }
+    const auto closest = pBeats->findClosestBeat(sectionStart);
+    const auto section = closest.isValid() ? closest : sectionStart;
+    const auto prev = pBeats->findPrevBeat(m_position);
     const bool playing = m_pPlay && m_pPlay->get() > 0;
     // Playing: the same place within the beat, so the mix stays in time
     const auto destination = playing && prev.isValid() ? section + (m_position - prev) : section;
@@ -603,7 +676,7 @@ void PhraseControl::slotSectionJump(double value) {
                                     1);
         }
     }
-    qInfo() << getGroup() << "jump to the next section at"
+    qInfo().noquote() << getGroup() << "jump to the" << what << "section at"
             << QString::number(section.value() / sampleRate, 'f', 1) << "s; cues:"
             << (cues.isEmpty() ? QStringLiteral("none") : cues.join(QStringLiteral(", ")));
     seekExact(destination);
