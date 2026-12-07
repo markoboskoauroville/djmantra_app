@@ -22,6 +22,9 @@ account's **7-day usage limit was at "warning"** (resets Thu 2026-10-15 01:00 UT
   of 144, outro start 17 -> 30 of 100.
 - Neighbours with the same name are no longer merged (except INTRO / OUTRO): merging threw away a third of the changes.
 - Song mode: VERSE / CHORUS only with two clear levels and the loud parts at most 60 % of the time, else PART A / B / C.
+- V97: on the Pixel, Rej got its parts twice (club both times, kept: the vocabulary held) because the stored grid
+  was older and the analyser made it again 2.6 s later; PhraseControl now waits (up to 30 s) for the new grid.
+- Pixel 7 (V96): the SECTIONS sheet follows the deck after NEXT / PREVIOUS PART (V95's fix, tested).
 - Within 1 bar F1 0.30 -> 0.39, within 1 beat 0.20 -> 0.28, labels 42.9 % -> 48.0 % (on the 75 % of the time now named).
 
 ## 7.12.2026: V93 / V94 / V95 SECTIONS (our answer to djay Pro 6's TrackSense), update at start, release vN Latest

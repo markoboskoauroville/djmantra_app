@@ -191,6 +191,11 @@ void PhraseControl::trackBeatsUpdated(mixxx::BeatsPointer pBeats) {
             Qt::QueuedConnection);
 }
 
+namespace {
+// V96: how many 2 s retries a grid that is being replaced is waited for
+constexpr int kWaitForGridTries = 15;
+} // namespace
+
 void PhraseControl::slotDetectSections() {
     const TrackPointer pTrack = m_pSectionTrack;
     if (!pTrack || m_detectTries >= 1000) {
@@ -216,6 +221,24 @@ void PhraseControl::slotDetectSections() {
         retry();
         return;
     }
+#ifdef __ANDROID_PORT__
+    // V96: a grid the analyser is about to replace (made by older rules: AnalyzerBeats::
+    // shouldAnalyze, "an older grid: again") is not used: the sections would change 2-3 s later
+    // when the new grid arrives (Rej on the Pixel, 7.12.2026). Up to 30 s for the new grid.
+    if (m_detectTries < kWaitForGridTries) {
+        const QString version = pBeats->getSubVersion();
+        const bool rbx = !getConfig() ||
+                getConfig()->getValue(ConfigKey(QStringLiteral("[DJMantra]"), QStringLiteral("beat_engine")), 1) == 1;
+        const QString plugin = rbx ? QStringLiteral("djmantra-rbxport:1") : QStringLiteral("qm-tempotracker:0");
+        const bool older = version.contains(QStringLiteral("vamp_plugin_id")) &&
+                (!version.contains(QStringLiteral("djm=2")) || !version.contains(plugin) ||
+                        (rbx && !djmantra::hasNamedSections(pTrack->getLocation())));
+        if (older && !pTrack->isBpmLocked()) {
+            retry();
+            return;
+        }
+    }
+#endif
     const auto end = mixxx::audio::FramePos::fromEngineSamplePos(m_pTrackSamples->get());
     djmantra::SectionOptions options = sectionOptions();
     // V96: with rbxport's grid (the default, Settings -> BEATS) the "1" is the grid's anchor
