@@ -10,8 +10,9 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" build/AppIcon.iconset
 ./tools/check_one_title.sh
 swiftc -O -swift-version 5 -parse-as-library -o "$APP/Contents/MacOS/DJ Mantra" app/*.swift \
   -framework AppKit -framework SwiftUI -framework AVFoundation -framework CoreMIDI
-# the icon, drawn in code (tools/make_icon.swift): DJM / NTR over a record, black tile (six-letter-icon.md)
-swift tools/make_icon.swift build/icon_1024.png
+# the icon is FIXED (Marko, 11.12.2026): the turntable as it looked on 11.12.2026, icon/icon_1024.png, a picture, never drawn
+# from the interface again; the skin may change, the icon stays (made once by icon/make_icon.py)
+cp icon/icon_1024.png build/icon_1024.png
 for s in 16 32 128 256 512; do
   sips -z $s $s build/icon_1024.png --out "build/AppIcon.iconset/icon_${s}x${s}.png" >/dev/null
   d=$((s * 2)); sips -z $d $d build/icon_1024.png --out "build/AppIcon.iconset/icon_${s}x${s}@2x.png" >/dev/null
