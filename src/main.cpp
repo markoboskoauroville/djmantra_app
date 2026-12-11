@@ -59,6 +59,10 @@ int runMixxx(MixxxApplication* pApp, const CmdlineArgs& args) {
     int exitCode;
 #ifdef MIXXX_USE_QML
     bool quick = args.isQml();
+#if defined(Q_OS_MACOS)
+    // DJ Mantra for M Macs (Marko, 11.12.2026: "my DJ app ... apply the skin"): the Qt Quick interface only
+    quick = true;
+#endif
 #ifdef __ANDROID_PORT__
     // DJ Mantra: only the Qt Quick interface (Marko, 12.10.2026: "completely
     // remove the legacy design ... the old one is gone"); a stored
