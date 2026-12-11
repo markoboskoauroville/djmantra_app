@@ -219,7 +219,7 @@ final class Api {
             "pitch": d.pitch, "range": d.range, "keyLock": d.keyLock, "synced": d.synced, "quantize": d.quantize,
             "volume": d.volume, "gain": d.gain, "low": d.low, "mid": d.mid, "high": d.high, "filter": d.filter,
             "looping": d.looping, "loopBeats": d.loopBeats, "jumpBeats": d.jumpBeats,
-            "cuePoints": d.cuePoints.map { $0 ?? NSNull() }, "mixIn": d.cue, "analysing": d.analysing,
+            "cuePoints": d.cuePoints.map { v -> Any in if let v = v { return v } else { return NSNull() } }, "mixIn": d.cue, "analysing": d.analysing,
             "sections": d.sections.map { ["start": $0.start, "name": $0.name] as [String: Any] },
             "section": d.sectionIndex(d.time).map { d.sections[$0].name } ?? NSNull(),
         ]
