@@ -14,7 +14,11 @@ struct Track: Identifiable, Hashable {
     var artist: String
     var duration: Double
     var bpm: Double = 0
+    var genre: String = ""
+    var label: String = ""
 }
+
+struct Meta { var title: String, artist: String, duration: Double, genre: String, label: String }
 
 struct Known: Codable { var bpm: Double; var offset: Double; var sections: [Section]; var preview: [UInt8] }
 
@@ -48,7 +52,9 @@ final class Library: ObservableObject {
     /// the selection was moved by the BROWSE knob (not a click): it does not load
     var byKnob = false
     private var known: [String: Known] = [:]
-    private var meta: [URL: (String, String, Double)] = [:]
+    private var meta: [URL: Meta] = [:]
+    private var art: [URL: NSImage] = [:]
+    private var artMissing: Set<URL> = []
     private let store: URL
     private var stopBatch = false
 
@@ -68,7 +74,8 @@ final class Library: ObservableObject {
 
     func track(_ u: URL) -> Track {
         let m = meta[u]
-        return Track(id: u, title: m?.0 ?? u.deletingPathExtension().lastPathComponent, artist: m?.1 ?? "", duration: m?.2 ?? 0, bpm: known[u.path]?.bpm ?? 0)
+        return Track(id: u, title: m?.title ?? u.deletingPathExtension().lastPathComponent, artist: m?.artist ?? "", duration: m?.duration ?? 0,
+                     bpm: known[u.path]?.bpm ?? 0, genre: m?.genre ?? "", label: m?.label ?? "")
     }
 
     var base: [Track] {
@@ -166,23 +173,28 @@ final class Library: ObservableObject {
         UserDefaults.standard.set(history.map { $0.path }, forKey: "history")
     }
 
-    /// titles and artists from the tags, in the background
+    /// titles, artists, genre and label from the tags, in the background
     func fillTags(_ urls: [URL]) {
         let todo = urls.filter { meta[$0] == nil }
         guard !todo.isEmpty else { return }
         Task.detached(priority: .utility) {
-            var batch: [(URL, (String, String, Double))] = []
+            var batch: [(URL, Meta)] = []
             for u in todo {
                 let a = AVURLAsset(url: u)
-                var title = u.deletingPathExtension().lastPathComponent, artist = ""
-                if let md = try? await a.load(.commonMetadata) {
+                var m = Meta(title: u.deletingPathExtension().lastPathComponent, artist: "", duration: 0, genre: "", label: "")
+                if let md = try? await a.load(.metadata) {
                     for item in md {
-                        if item.commonKey == .commonKeyTitle, let s = try? await item.load(.stringValue), !s.isEmpty { title = s }
-                        if item.commonKey == .commonKeyArtist, let s = try? await item.load(.stringValue) { artist = s }
+                        guard let s = try? await item.load(.stringValue), !s.isEmpty else { continue }
+                        let id = item.identifier?.rawValue ?? ""
+                        if item.commonKey == .commonKeyTitle { m.title = s }
+                        else if item.commonKey == .commonKeyArtist { m.artist = s }
+                        else if item.commonKey == .commonKeyPublisher || id.hasSuffix("TPUB") || id.lowercased().contains("label") { m.label = s }
+                        else if id.hasSuffix("TCON") || id.hasSuffix("%A9gen") || id.hasSuffix("gnre") || id.lowercased().contains("genre") { m.genre = s }
                     }
                 }
                 let dur = (try? await a.load(.duration)).map { CMTimeGetSeconds($0) } ?? 0
-                batch.append((u, (title, artist, dur.isFinite ? dur : 0)))
+                m.duration = dur.isFinite ? dur : 0
+                batch.append((u, m))
                 if batch.count >= 200 || u == todo.last {
                     let done = batch; batch = []
                     await MainActor.run {
@@ -191,6 +203,28 @@ final class Library: ObservableObject {
                         self.browsed = self.browsed.map { self.track($0.url) }
                     }
                 }
+            }
+        }
+    }
+
+    /// the cover from the file's tags, loaded once when a row or a deck shows it
+    func artwork(_ u: URL, _ done: @escaping (NSImage?) -> Void) {
+        if let i = art[u] { done(i); return }
+        if artMissing.contains(u) { done(nil); return }
+        Task.detached(priority: .utility) {
+            var img: NSImage?
+            if let md = try? await AVURLAsset(url: u).load(.commonMetadata) {
+                for item in md where item.commonKey == .commonKeyArtwork {
+                    if let d = try? await item.load(.dataValue), let i = NSImage(data: d) {
+                        let t = NSImage(size: NSSize(width: 96, height: 96))
+                        t.lockFocus(); i.draw(in: NSRect(x: 0, y: 0, width: 96, height: 96)); t.unlockFocus()
+                        img = t; break
+                    }
+                }
+            }
+            await MainActor.run {
+                if let img = img { self.art[u] = img; if self.art.count > 3000 { self.art.removeAll() } } else { self.artMissing.insert(u) }
+                done(img)
             }
         }
     }

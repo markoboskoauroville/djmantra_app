@@ -83,6 +83,7 @@ struct MainView: View {
     @ObservedObject var look = Look.shared
     var body: some View {
         let t = look.t
+        if look.kind == .mac { MacSkinView() } else {
         VStack(spacing: 10) {
             TopBar()
             VStack(spacing: 2) {
@@ -111,6 +112,7 @@ struct MainView: View {
         .background(t.bg)
         .foregroundStyle(t.text)
         .preferredColorScheme(.dark)
+        }
     }
 }
 
@@ -128,6 +130,7 @@ struct TopBar: View {
             Text("Mac v\(VERSION)").font(.caption2).foregroundStyle(t.dim)
             if !e.status.isEmpty { Text(e.status).font(.caption).foregroundStyle(.orange).lineLimit(1) }
             Spacer()
+            AutoMixButton()
             Picker("", selection: $look.kind) { ForEach(SkinKind.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
                 .pickerStyle(.segmented).frame(width: 150).help("Skin: Mac (djay 6 layout) or Android (DJ Mantra's look, laid out like the Mix Ultra)")
             HStack(spacing: 6) {
@@ -750,5 +753,23 @@ struct FolderBar: View {
             .buttonStyle(.bordered).controlSize(.small)
             .padding(.horizontal, 8)
         }
+    }
+}
+
+/// AUTOMIX: mixes the list in the order it is shown (sorted, filtered), chorus to chorus
+struct AutoMixButton: View {
+    @ObservedObject var am = AutoMix.shared
+    var body: some View {
+        Button { am.toggle() } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "infinity")
+                Text(am.on ? "AUTOMIX \(am.index + 1)/\(am.queue.count)" : "AUTOMIX").font(.system(size: 11, weight: .bold))
+            }
+            .padding(.horizontal, 10).frame(height: 24)
+            .foregroundStyle(am.on ? Color.black : Color.white)
+            .background(Capsule().fill(am.on ? Color(hex: 0x3BD16F) : Color.white.opacity(0.1)))
+        }
+        .buttonStyle(.plain)
+        .help("Mix the list as it is sorted: each song's chorus, blended in its break into the next (from the selected row)")
     }
 }

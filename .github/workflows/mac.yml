@@ -22,7 +22,13 @@ jobs:
         run: SIGN=- NO_INSTALL=1 ./build.sh
       - name: Pack
         run: cd build && ditto -c -k --keepParent "$APP.app" app.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: mac/build/app.zip
+      # a release only when the commit says [release] (Marko, 11.12.2026: compare with the djay 6 screenshot before release)
       - name: Release mac-vN
+        if: contains(github.event.head_commit.message, '[release]')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

@@ -78,6 +78,12 @@ final class Deck: ObservableObject, Identifiable {
     @Published var wave: Wave?
     @Published var sections: [Section] = []
     @Published var synced = false
+    /// LOOP ‹ 4 ›: the loop's length in beats, and whether it plays
+    @Published var loopBeats: Double = 4
+    @Published var looping = false
+    @Published var quantize = true
+    /// while looping: the loop in frames and the player's frame count where the loop first starts (after the lead-in)
+    private var loopFrames: (start: AVAudioFramePosition, end: AVAudioFramePosition, lead: AVAudioFramePosition)?
     @Published var keyLock = true { didSet { applyRate() } }
     @Published var range: Double = 8 { didSet { applyRate() } }
     /// pitch fader in percent (+ = faster)
@@ -125,7 +131,12 @@ final class Deck: ObservableObject, Identifiable {
     var time: Double {
         guard loaded else { return 0 }
         if playing, let nt = player.lastRenderTime, nt.isSampleTimeValid, let pt = player.playerTime(forNodeTime: nt) {
-            return Double(startFrame + pt.sampleTime) / sr
+            let s = pt.sampleTime
+            if let lp = loopFrames, s >= lp.lead {           // inside a loop: the lead-in, then the loop again and again
+                let len = max(1, lp.end - lp.start)
+                return Double(lp.start + (s - lp.lead) % len) / sr
+            }
+            return Double(startFrame + s) / sr
         }
         return Double(pausedFrame) / sr
     }
@@ -144,7 +155,7 @@ final class Deck: ObservableObject, Identifiable {
             eng.connect(player, to: tp, format: ff); eng.connect(tp, to: eq, format: ff); eng.connect(eq, to: strip, format: ff)
             url = u; duration = Double(frames) / sr; startFrame = 0; pausedFrame = 0; cue = 0
             title = t ?? u.deletingPathExtension().lastPathComponent; artist = a ?? ""
-            loaded = true; synced = false; pitch = 0; wave = nil; sections = []
+            loaded = true; synced = false; pitch = 0; wave = nil; sections = []; looping = false; loopFrames = nil
             let known = Library.shared.analysis(u)
             bpm = known?.bpm; beatOffset = known?.offset; sections = known?.sections ?? []
             analysing = true
@@ -174,12 +185,26 @@ final class Deck: ObservableObject, Identifiable {
         player.stop()
         let from = max(0, min(pausedFrame, frames))
         startFrame = from
-        let n = AVAudioFrameCount(max(0, frames - from))
-        if n > 0 {
-            player.scheduleSegment(f, startingFrame: from, frameCount: n, at: nil, completionCallbackType: .dataPlayedBack) { [weak self] _ in
-                DispatchQueue.main.async {
-                    guard let self = self, self.generation == g, self.playing else { return }
-                    self.playing = false; self.pausedFrame = self.frames; DJEngine.shared.objectWillChange.send()
+        if let lp = loopFrames, from >= lp.start, from < lp.end {
+            // gapless loop: the rest of the loop once, then the whole loop queued twice; each one played queues another
+            loopFrames = (lp.start, lp.end, lp.end - from)
+            player.scheduleSegment(f, startingFrame: from, frameCount: AVAudioFrameCount(lp.end - from), at: nil)
+            func again() {
+                player.scheduleSegment(f, startingFrame: lp.start, frameCount: AVAudioFrameCount(lp.end - lp.start), at: nil,
+                                       completionCallbackType: .dataConsumed) { [weak self] _ in
+                    DispatchQueue.main.async { guard let self = self, self.generation == g, self.looping else { return }; again() }
+                }
+            }
+            again(); again()
+        } else {
+            loopFrames = loopFrames.map { ($0.start, $0.end, AVAudioFramePosition.max) }
+            let n = AVAudioFrameCount(max(0, frames - from))
+            if n > 0 {
+                player.scheduleSegment(f, startingFrame: from, frameCount: n, at: nil, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+                    DispatchQueue.main.async {
+                        guard let self = self, self.generation == g, self.playing else { return }
+                        self.playing = false; self.pausedFrame = self.frames; DJEngine.shared.objectWillChange.send()
+                    }
                 }
             }
         }
@@ -188,6 +213,59 @@ final class Deck: ObservableObject, Identifiable {
             player.play()
         }
     }
+
+    // MARK: loops
+
+    static let loopSizes: [Double] = [0.25, 0.5, 1, 2, 4, 8, 16, 32]
+
+    /// LOOP: from the beat here (or the loop's own start when it is on), loopBeats long; again = off, playing on
+    func toggleLoop() {
+        guard loaded, let b = bpm else { return }
+        if looping { exitLoop(); return }
+        let l = 60 / b
+        let t = time
+        let start = quantize ? (beatOffset.map { o in o + ((t - o) / l).rounded(.down) * l } ?? t) : t
+        let end = min(duration, start + loopBeats * l)
+        guard end > start + 0.01 else { return }
+        looping = true
+        loopFrames = (AVAudioFramePosition(max(0, start) * sr), AVAudioFramePosition(end * sr), 0)
+        pausedFrame = AVAudioFramePosition(t * sr)
+        if pausedFrame < loopFrames!.start { pausedFrame = loopFrames!.start }
+        if playing { reschedule(play: true) }
+    }
+
+    func exitLoop() {
+        let t = time
+        looping = false
+        loopFrames = nil
+        pausedFrame = AVAudioFramePosition(t * sr)
+        if playing { reschedule(play: true) }
+    }
+
+    /// ‹ › of LOOP: half or double; a running loop changes its length from its own start
+    func loopSize(_ dir: Int) {
+        guard let i = Deck.loopSizes.firstIndex(of: loopBeats) else { loopBeats = 4; return }
+        loopBeats = Deck.loopSizes[max(0, min(Deck.loopSizes.count - 1, i + dir))]
+        if looping, let lp = loopFrames, let b = bpm {
+            let t = time
+            let end = min(frames, lp.start + AVAudioFramePosition(loopBeats * 60 / b * sr))
+            loopFrames = (lp.start, end, 0)
+            pausedFrame = AVAudioFramePosition(t * sr)
+            if pausedFrame >= end { pausedFrame = lp.start }
+            if playing { reschedule(play: true) }
+        }
+    }
+
+    var loopRange: (Double, Double)? { loopFrames.map { (Double($0.start) / sr, Double($0.end) / sr) } }
+
+    /// beats from t to the next part (the Phrase Meter's "-16")
+    func beatsToNext(_ t: Double) -> Int? {
+        guard let i = sectionIndex(t), i + 1 < sections.count, let b = bpm else { return nil }
+        return Int(((sections[i + 1].start - t) / (60 / b)).rounded(.up))
+    }
+
+    /// Set (MIX IN): the cue here (on the beat), ↷ jumps to it
+    func setMixIn() { guard loaded else { return }; cue = quantize ? snap(time) : time; objectWillChange.send() }
 
     func play() {
         guard loaded, !playing else { return }
@@ -215,6 +293,7 @@ final class Deck: ObservableObject, Identifiable {
     func seek(to t: Double) {
         guard loaded else { return }
         pausedFrame = AVAudioFramePosition(max(0, min(duration, t)) * sr)
+        if looping, let r = loopRange, t < r.0 - 0.001 || t >= r.1 { looping = false; loopFrames = nil }
         if playing { reschedule(play: true) }
         objectWillChange.send()
     }

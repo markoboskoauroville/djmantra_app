@@ -1,0 +1,698 @@
+// MacSkin.swift: the MAC skin, built to Marko's reference screenshot of djay Pro 6 (Two Decks, Phrase Meter), 11.12.2026:
+// "this image is ground truth for our UI ... with what features we don't have, we don't put that buttons".
+// Top to bottom: toolbar · deck headers + Phrase Meter in the middle · overviews with the SECTIONS strip · SYNC column, section
+// pads, part rings, the mixer and the moving waveforms in the middle · transport (PLAY, Set/MIX IN, LOOP, PHRASE, crossfader) ·
+// library (source icons, Playlists panel, table with artwork). Names and wording are ours (DJ Mantra, SECTIONS).
+import SwiftUI
+import AppKit
+
+enum M {
+    static let bg = Color(hex: 0x0D0E10), panel = Color(hex: 0x16171A), tile = Color(hex: 0x1D1E22), raised = Color(hex: 0x26272C)
+    static let line = Color.white.opacity(0.07), text = Color.white, dim = Color.white.opacity(0.55), faint = Color.white.opacity(0.3)
+    static let play = Color(hex: 0x3BD16F), select = Color(hex: 0x2F7BF5)
+    /// part colours as djay draws them: intro / outro blue, verse green, chorus pink-red
+    static func part(_ n: String) -> Color {
+        switch n {
+        case "INTRO", "OUTRO", "AMBIENT": return Color(hex: 0x3B82F6)
+        case "VERSE", "MAIN", "PART A", "PART C": return Color(hex: 0x22C98A)
+        case "CHORUS", "DROP": return Color(hex: 0xF0457A)
+        case "BUILD-UP": return Color(hex: 0xF5A23A)
+        case "BREAKDOWN", "BRIDGE", "PART B": return Color(hex: 0xA77BF3)
+        default: return Color(hex: 0x8A93B8)
+        }
+    }
+    static func nice(_ n: String) -> String { n.prefix(1) + n.dropFirst().lowercased() }
+}
+
+// MARK: the screen
+
+struct MacSkinView: View {
+    @ObservedObject var e = DJEngine.shared
+    var body: some View {
+        VStack(spacing: 0) {
+            MToolbar()
+            ZStack(alignment: .top) {
+                VStack(spacing: 0) {
+                    HStack(spacing: 0) {
+                        MDeckTop(d: e.decks[0])
+                        Color.clear.frame(width: 430)
+                        MDeckTop(d: e.decks[1])
+                    }
+                    HStack(spacing: 0) {
+                        MDeckBody(d: e.decks[0])
+                        MCentre()
+                        MDeckBody(d: e.decks[1])
+                    }
+                    .frame(height: 232)
+                }
+                PhraseMeter().frame(width: 420).padding(.top, 4)
+            }
+            MTransport().frame(height: 66)
+            Rectangle().fill(M.line).frame(height: 1)
+            MLibrary()
+        }
+        .background(M.bg)
+        .foregroundStyle(M.text)
+        .preferredColorScheme(.dark)
+    }
+}
+
+struct MToolbar: View {
+    @ObservedObject var midi = Midi.shared
+    @ObservedObject var look = Look.shared
+    @ObservedObject var lib = Library.shared
+    var body: some View {
+        HStack(spacing: 18) {
+            Menu {
+                Button("Choose Music Folder…") { lib.choose() }
+                Button(lib.analysing.isEmpty ? "Analyse All (tempo and SECTIONS)" : "Stop Analysing") { lib.analyseAll() }
+                Picker("Click in the list", selection: $lib.loadMode) { ForEach(LoadMode.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
+                Divider()
+                Button("Check for Updates…") { Updater.checkAtStart(delay: 0, manual: true) }
+            } label: { Image(systemName: "line.3.horizontal").font(.system(size: 15)) }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            Text("DJ MANTRA").font(.system(size: 12, weight: .heavy)).foregroundStyle(M.dim)
+            AutoMixButton()
+            Spacer()
+            HStack(spacing: 6) {
+                Circle().fill(midi.herculesConnected ? M.play : Color.gray.opacity(0.5)).frame(width: 7, height: 7)
+                Text(midi.herculesConnected ? "Mix Ultra" : "No controller").font(.system(size: 11)).foregroundStyle(M.dim)
+            }
+            Picker("", selection: $look.kind) { ForEach(SkinKind.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
+                .pickerStyle(.segmented).frame(width: 130)
+            HStack(spacing: 5) { Image(systemName: "rectangle.split.2x1"); Text("Two Decks") }.font(.system(size: 12)).foregroundStyle(M.dim)
+        }
+        .padding(.horizontal, 14).frame(height: 38)
+        .background(M.panel)
+    }
+}
+
+// MARK: deck top: header + overview with SECTIONS
+
+struct ArtView: View {
+    let url: URL?
+    var size: CGFloat = 40
+    @State private var img: NSImage?
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 3).fill(M.raised)
+            if let i = img { Image(nsImage: i).resizable().aspectRatio(contentMode: .fill) }
+            else { Image(systemName: "music.note").font(.system(size: size * 0.35)).foregroundStyle(M.faint) }
+        }
+        .frame(width: size, height: size).clipShape(RoundedRectangle(cornerRadius: 3))
+        .task(id: url) { img = nil; if let u = url { Library.shared.artwork(u) { img = $0 } } }
+    }
+}
+
+struct MDeckTop: View {
+    @ObservedObject var d: Deck
+    var body: some View {
+        let right = d.id == 1
+        VStack(spacing: 4) {
+            HStack(spacing: 10) {
+                if !right { ArtView(url: d.url) }
+                VStack(alignment: right ? .trailing : .leading, spacing: 2) {
+                    Text(d.title).font(.system(size: 15, weight: .medium)).lineLimit(1)
+                    HStack(spacing: 10) {
+                        Text(d.artist).lineLimit(1)
+                        Text(d.bpm.map { String(format: "%.0f BPM", $0) } ?? (d.analysing ? "… BPM" : ""))
+                    }.font(.system(size: 13)).foregroundStyle(M.dim)
+                }
+                .frame(maxWidth: .infinity, alignment: right ? .trailing : .leading)
+                TimelineView(.periodic(from: .now, by: 0.05)) { _ in
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(clock2(d.time)).font(.system(size: 16, weight: .medium).monospacedDigit())
+                        Text(clock2(d.duration, short: true)).font(.system(size: 12).monospacedDigit()).foregroundStyle(M.dim)
+                    }
+                }
+                if right { ArtView(url: d.url) }
+            }
+            .padding(.horizontal, 12).padding(.top, 8)
+            MOverview(d: d).frame(height: 46).padding(.horizontal, 10)
+        }
+        .frame(maxWidth: .infinity)
+        .modifier(DeckDrop(deck: d.id))
+    }
+}
+
+func clock2(_ t: Double, short: Bool = false) -> String {
+    let s = max(0, t)
+    return short ? String(format: "%02d:%02d", Int(s) / 60, Int(s) % 60)
+                 : String(format: "%02d:%02d.%02d", Int(s) / 60, Int(s) % 60, Int((s * 100).truncatingRemainder(dividingBy: 100)))
+}
+
+/// the whole track: cue triangles over it, the waveform in the part colours, the SECTIONS strip with names under it
+struct MOverview: View {
+    @ObservedObject var d: Deck
+    @State private var width: CGFloat = 1
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+            Canvas { ctx, size in
+                let top: CGFloat = 8, strip: CGFloat = 14, h = size.height - top - strip - 2, cy = top + h / 2
+                guard let w = d.wave, w.count > 0, d.duration > 0 else {
+                    ctx.fill(Path(CGRect(x: 0, y: cy, width: size.width, height: 1)), with: .color(M.line)); return
+                }
+                let playX = CGFloat(d.time / d.duration) * size.width
+                let n = Int(size.width / 2), per = max(1, w.count / max(1, n))
+                for k in 0..<n {
+                    let s = k * per, e = min(w.count, s + per)
+                    guard s < e else { break }
+                    var p: Float = 0
+                    for i in stride(from: s, to: e, by: max(1, (e - s) / 12)) { p = max(p, w.peak(i)) }
+                    let t = Double(s) / Wave.perSecond
+                    let c = d.sectionIndex(t).map { M.part(d.sections[$0].name) } ?? M.dim
+                    let hh = max(1, CGFloat(p) * (h / 2))
+                    ctx.fill(Path(CGRect(x: CGFloat(k) * 2, y: cy - hh, width: 1.4, height: hh * 2)), with: .color(c.opacity(CGFloat(k) * 2 < playX ? 0.4 : 0.95)))
+                }
+                for (i, s) in d.sections.enumerated() {
+                    let end = i + 1 < d.sections.count ? d.sections[i + 1].start : d.duration
+                    let x0 = CGFloat(s.start / d.duration) * size.width, x1 = CGFloat(end / d.duration) * size.width
+                    let now = d.sectionIndex(d.time) == i
+                    let r = CGRect(x: x0, y: size.height - strip, width: max(1, x1 - x0 - 1), height: strip)
+                    ctx.fill(Path(r), with: .color(M.part(s.name).opacity(now ? 0.55 : 0.18)))
+                    if r.width > 28 { ctx.draw(Text(M.nice(s.name)).font(.system(size: 9)).foregroundColor(now ? .white : M.part(s.name)), at: CGPoint(x: r.midX, y: r.midY)) }
+                    // the part start marker (djay's little triangles)
+                    var tri = Path(); tri.move(to: CGPoint(x: x0 - 4, y: 0)); tri.addLine(to: CGPoint(x: x0 + 4, y: 0)); tri.addLine(to: CGPoint(x: x0, y: 6)); tri.closeSubpath()
+                    ctx.stroke(tri, with: .color(M.part(s.name)), lineWidth: 1)
+                }
+                let cx = CGFloat(d.cue / d.duration) * size.width
+                var c = Path(); c.move(to: CGPoint(x: cx - 5, y: 0)); c.addLine(to: CGPoint(x: cx + 5, y: 0)); c.addLine(to: CGPoint(x: cx, y: 7)); c.closeSubpath()
+                ctx.fill(c, with: .color(.white))
+                ctx.fill(Path(CGRect(x: playX - 1, y: top, width: 2, height: h)), with: .color(.white))
+            }
+        }
+        .contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance: 0).onEnded { v in
+            guard d.duration > 0 else { return }
+            let at = Double(v.location.x / max(1, width)) * d.duration
+            if v.location.y > 30, let i = d.sectionIndex(at) { d.seek(to: d.sections[i].start) } else { d.seek(to: at) }
+        })
+        .background(GeometryReader { g in Color.clear.onAppear { width = g.size.width }.onChange(of: g.size.width) { _, n in width = n } })
+    }
+}
+
+// MARK: Phrase Meter
+
+/// for each deck a ruler of beats coloured by part, the play line in the middle; the beats to the next part, the part's name,
+/// ‹ PHRASE › to jump to the previous or the next part
+struct PhraseMeter: View {
+    @ObservedObject var e = DJEngine.shared
+    var body: some View {
+        VStack(spacing: 0) {
+            TimelineView(.animation) { _ in
+                Canvas { ctx, size in
+                    ruler(ctx, e.decks[0], CGRect(x: 0, y: 4, width: size.width, height: size.height / 2 - 6), up: false)
+                    ruler(ctx, e.decks[1], CGRect(x: 0, y: size.height / 2 + 2, width: size.width, height: size.height / 2 - 6), up: true)
+                    ctx.fill(Path(CGRect(x: size.width / 2 - 1, y: 0, width: 2, height: size.height)), with: .color(.white.opacity(0.9)))
+                }
+            }
+            .frame(height: 86)
+            .padding(.horizontal, 12).padding(.top, 8)
+            HStack(spacing: 0) {
+                PhraseHalf(d: e.decks[0])
+                Rectangle().fill(M.line).frame(width: 1, height: 90)
+                PhraseHalf(d: e.decks[1])
+            }
+            .padding(.bottom, 10)
+        }
+        .background(RoundedRectangle(cornerRadius: 18).fill(Color(hex: 0x121316)))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.white.opacity(0.12), lineWidth: 1))
+        .shadow(color: .black.opacity(0.6), radius: 18, y: 6)
+    }
+
+    func ruler(_ ctx: GraphicsContext, _ d: Deck, _ r: CGRect, up: Bool) {
+        guard d.loaded, let bpm = d.bpm, let off = d.beatOffset else {
+            ctx.fill(Path(CGRect(x: r.minX, y: up ? r.minY : r.maxY - 2, width: r.width, height: 2)), with: .color(M.line)); return
+        }
+        let l = 60 / bpm, t = d.time, beats = 32.0
+        let pps = Double(r.width) / (beats * l), mid = Double(r.midX)
+        var k = ((t - beats / 2 * l - off) / l).rounded(.down)
+        while true {
+            let bt = off + k * l, x = mid + (bt - t) * pps
+            if x > Double(r.maxX) { break }
+            if x >= Double(r.minX) {
+                let i = d.sectionIndex(bt)
+                let c = i.map { M.part(d.sections[$0].name) } ?? M.dim
+                let start = i.map { abs(d.sections[$0].start - bt) < l / 2 } ?? false
+                let bar = Int(k) % 4 == 0
+                let hh: CGFloat = start ? r.height * 0.8 : (bar ? r.height * 0.42 : r.height * 0.26)
+                let y = up ? r.maxY - hh : r.minY
+                ctx.fill(Path(CGRect(x: CGFloat(x) - (start ? 1.5 : 1), y: y, width: start ? 3 : 2, height: hh)), with: .color(c))
+            }
+            k += 1
+        }
+        // the baseline in the colour of each part
+        for (i, s) in d.sections.enumerated() {
+            let end = i + 1 < d.sections.count ? d.sections[i + 1].start : d.duration
+            let x0 = max(Double(r.minX), mid + (s.start - t) * pps), x1 = min(Double(r.maxX), mid + (end - t) * pps)
+            if x1 > x0 { ctx.fill(Path(CGRect(x: x0, y: up ? Double(r.maxY) - 2 : Double(r.minY), width: x1 - x0, height: 2)), with: .color(M.part(s.name))) }
+        }
+    }
+}
+
+struct PhraseHalf: View {
+    @ObservedObject var d: Deck
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+            let i = d.sectionIndex(d.time)
+            let name = i.map { d.sections[$0].name }
+            VStack(spacing: 2) {
+                Text(d.beatsToNext(d.time).map { "- \($0)" } ?? "–").font(.system(size: 34, weight: .medium).monospacedDigit())
+                Text(name.map(M.nice) ?? (d.analysing ? "SECTIONS…" : " ")).font(.system(size: 26, weight: .medium))
+                    .foregroundStyle(name.map(M.part) ?? M.dim)
+                HStack(spacing: 10) {
+                    Button { d.previousSection() } label: { Image(systemName: "chevron.left").font(.system(size: 18, weight: .bold)) }
+                    Text("PHRASE").font(.system(size: 20, weight: .semibold)).foregroundStyle(M.dim)
+                        .padding(.horizontal, 14).padding(.vertical, 3)
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.2), lineWidth: 1.5))
+                    Button { d.nextSection() } label: { Image(systemName: "chevron.right").font(.system(size: 18, weight: .bold)) }
+                }
+                .buttonStyle(.plain).foregroundStyle(M.dim)
+            }
+            .frame(maxWidth: .infinity)
+        }
+    }
+}
+
+// MARK: deck body: SYNC column + section pads (mirrored on deck B)
+
+struct MDeckBody: View {
+    @ObservedObject var d: Deck
+    var body: some View {
+        HStack(spacing: 0) {
+            if d.id == 0 { MSyncColumn(d: d); MPads(d: d) } else { MPads(d: d); MSyncColumn(d: d) }
+        }
+        .frame(maxWidth: .infinity)
+        .modifier(DeckDrop(deck: d.id))
+    }
+}
+
+struct MSyncColumn: View {
+    @ObservedObject var d: Deck
+    var body: some View {
+        VStack(spacing: 6) {
+            Button { if d.synced { d.synced = false } else { DJEngine.shared.sync(d) } } label: {
+                Text("SYNC").font(.system(size: 13, weight: .bold)).frame(width: 66, height: 30)
+                    .foregroundStyle(d.synced ? .black : .white)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(d.synced ? Color.white : M.raised))
+            }.buttonStyle(.plain)
+            Text(d.bpm.map { String(format: "%.1f", $0 * d.speed) } ?? "--").font(.system(size: 17).monospacedDigit())
+            Menu {
+                ForEach([8.0, 16, 50], id: \.self) { r in Button("±\(Int(r)) %") { d.range = r } }
+                Button("Key lock: \(d.keyLock ? "on" : "off")") { d.keyLock.toggle() }
+            } label: { Text(String(format: "%+.1f %%", d.pitch)).font(.system(size: 11).monospacedDigit()).foregroundStyle(M.dim) }
+                .menuStyle(.borderlessButton).fixedSize()
+            MPitchSlider(d: d).frame(width: 64, height: 60)
+            HStack(spacing: 16) {
+                Button { d.pitch = max(-d.range, d.pitch - 0.1); d.synced = false } label: { Image(systemName: "minus") }
+                Button { d.pitch = min(d.range, d.pitch + 0.1); d.synced = false } label: { Image(systemName: "plus") }
+            }.buttonStyle(.plain).foregroundStyle(M.dim)
+        }
+        .frame(width: 96).padding(.vertical, 10)
+    }
+}
+
+/// djay's small pitch slider: a short vertical track with a horizontal handle; double click = 0
+struct MPitchSlider: View {
+    @ObservedObject var d: Deck
+    var body: some View {
+        GeometryReader { g in
+            let h = g.size.height, v = 0.5 + d.pitch / (2 * d.range)
+            ZStack(alignment: .top) {
+                Rectangle().fill(Color.white.opacity(0.15)).frame(width: 2).frame(maxWidth: .infinity)
+                ForEach(0..<5) { i in Rectangle().fill(Color.white.opacity(0.15)).frame(width: 18, height: 1).offset(y: CGFloat(i) * (h - 1) / 4) }
+                Capsule().fill(LinearGradient(colors: [Color(white: 0.8), Color(white: 0.55)], startPoint: .top, endPoint: .bottom))
+                    .frame(width: 38, height: 11).offset(y: CGFloat(v) * (h - 11))
+            }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { g2 in
+                let p = Double(max(0, min(1, (g2.location.y - 5) / (h - 11))))
+                d.pitch = (p - 0.5) * 2 * d.range; d.synced = false
+            })
+            .onTapGesture(count: 2) { d.pitch = 0 }
+        }
+    }
+}
+
+/// the tool row, 2 × 4 pads (one per part of the song: name + play triangle in its colour), the bank line
+struct MPads: View {
+    @ObservedObject var d: Deck
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 14) {
+                Button { d.quantize.toggle() } label: { Text("Q").font(.system(size: 13, weight: .bold)).foregroundStyle(d.quantize ? M.select : M.dim) }
+                    .help("Quantize: loops and Set snap to the beat")
+                Button { d.toggleLoop() } label: { Image(systemName: "repeat").foregroundStyle(d.looping ? M.play : M.dim) }
+                    .help("Loop \(beatsText(d.loopBeats)) beats")
+                Spacer()
+                Text("SECTIONS").font(.system(size: 10, weight: .semibold)).foregroundStyle(M.faint)
+            }
+            .buttonStyle(.plain).font(.system(size: 13)).padding(.horizontal, 10).frame(height: 30)
+            TimelineView(.periodic(from: .now, by: 0.2)) { _ in
+                let now = d.sectionIndex(d.time)
+                Grid(horizontalSpacing: 2, verticalSpacing: 2) {
+                    ForEach(0..<2) { row in
+                        GridRow {
+                            ForEach(0..<4) { col in
+                                let i = row * 4 + col
+                                MPad(section: i < d.sections.count ? d.sections[i] : nil, current: now == i) {
+                                    if i < d.sections.count { d.seek(to: d.sections[i].start) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            HStack {
+                Text(d.sections.count > 8 ? "\(d.sections.count) parts, 8 shown" : "\(d.sections.count) parts").font(.system(size: 11)).foregroundStyle(M.faint)
+                Spacer()
+                Text("Bank A").font(.system(size: 11)).foregroundStyle(M.dim)
+            }
+            .padding(.horizontal, 10).frame(height: 28)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+struct MPad: View {
+    let section: Section?, current: Bool, action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(section.map { M.nice($0.name) } ?? "").font(.system(size: 14)).foregroundStyle(.white.opacity(0.85))
+                Image(systemName: "play").font(.system(size: 13, weight: .semibold)).foregroundStyle(section.map { M.part($0.name) } ?? .clear)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 74, alignment: .topLeading)
+            .background(Rectangle().fill(current ? M.raised : M.tile))
+            .overlay(Rectangle().stroke(current ? (section.map { M.part($0.name) } ?? .clear) : .clear, lineWidth: 1.5))
+        }.buttonStyle(.plain).disabled(section == nil)
+    }
+}
+
+func beatsText(_ b: Double) -> String { b >= 1 ? String(Int(b)) : (b == 0.5 ? "1/2" : "1/4") }
+
+// MARK: centre: the two part rings, the mixer and the moving waveforms
+
+struct MCentre: View {
+    @ObservedObject var e = DJEngine.shared
+    var body: some View {
+        HStack(spacing: 6) {
+            MRing(d: e.decks[0]).frame(width: 150, height: 150)
+            MChannel(d: e.decks[0])
+            VStack(spacing: 2) { ScrollWave(d: e.decks[0]); ScrollWave(d: e.decks[1]) }
+                .frame(width: 210).padding(.top, 70)
+            MChannel(d: e.decks[1])
+            MRing(d: e.decks[1]).frame(width: 150, height: 150)
+        }
+        .frame(width: 430 + 170, alignment: .bottom)
+        .padding(.bottom, 8)
+    }
+}
+
+/// the deck's ring: the part's colour, the part and the beats to the next; a click = file picker, a drag = move through the track
+struct MRing: View {
+    @ObservedObject var d: Deck
+    @State private var last: CGFloat = 0
+    @State private var dragged = false
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+            let i = d.sectionIndex(d.time)
+            let c = i.map { M.part(d.sections[$0].name) } ?? M.dim
+            let a = d.time / 60 * 33.333 * 360
+            ZStack {
+                Circle().fill(Color(hex: 0x0A0B0C))
+                Circle().stroke(c.opacity(0.85), lineWidth: 3)
+                Circle().trim(from: 0, to: 0.02).stroke(Color.white, style: StrokeStyle(lineWidth: 5, lineCap: .round)).rotationEffect(.degrees(a - 90))
+                VStack(spacing: 2) {
+                    if d.loaded {
+                        Text(i.map { M.nice(d.sections[$0].name) } ?? d.name).font(.system(size: 18, weight: .medium)).foregroundStyle(c)
+                        Text(d.beatsToNext(d.time).map { "- \($0)" } ?? "").font(.system(size: 17).monospacedDigit())
+                    } else {
+                        Image(systemName: "folder").font(.system(size: 22)).foregroundStyle(M.dim)
+                        Text("Deck \(d.name)").font(.system(size: 12)).foregroundStyle(M.dim)
+                    }
+                }
+            }
+        }
+        .contentShape(Circle())
+        .gesture(DragGesture(minimumDistance: 0).onChanged { v in
+            if abs(v.translation.height) + abs(v.translation.width) > 4 { dragged = true }
+            if dragged { d.seek(to: d.time + Double(v.translation.height - last) / -150); last = v.translation.height }
+        }.onEnded { _ in
+            if !dragged { pickFile(for: d.id) }
+            last = 0; dragged = false
+        })
+        .help("Click: load a file from the disk. Drag: move through the track.")
+    }
+}
+
+/// a slim channel: HIGH, MID, LOW, FILTER and the volume fader
+struct MChannel: View {
+    @ObservedObject var d: Deck
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 4) {
+            if d.id == 1 { fader }
+            VStack(spacing: 3) {
+                Knob(value: $d.high, label: "HIGH", tint: Color.white.opacity(0.7))
+                Knob(value: $d.mid, label: "MID", tint: Color.white.opacity(0.7))
+                Knob(value: $d.low, label: "LOW", tint: Color.white.opacity(0.7))
+                Knob(value: $d.filter, label: "FILTER", tint: .cyan)
+            }.scaleEffect(0.82)
+            if d.id == 0 { fader }
+        }
+        .frame(width: 70)
+    }
+    var fader: some View { VFader(value: $d.volume, tint: M.play, center: false, inverted: false).frame(width: 14, height: 120) }
+}
+
+// MARK: transport
+
+struct MTransport: View {
+    @ObservedObject var e = DJEngine.shared
+    var body: some View {
+        HStack(spacing: 14) {
+            MPlay(d: e.decks[0]); MSet(d: e.decks[0]); MLoop(d: e.decks[0]); MPhrase(d: e.decks[0])
+            Spacer()
+            HFader(value: $e.crossfader).frame(width: 190, height: 34).onTapGesture(count: 2) { e.crossfader = 0.5 }
+            Spacer()
+            MPhrase(d: e.decks[1]); MLoop(d: e.decks[1]); MSet(d: e.decks[1]); MPlay(d: e.decks[1])
+        }
+        .padding(.horizontal, 16)
+        .background(M.panel)
+    }
+}
+
+struct Group2<Content: View>: View {
+    let label: String
+    @ViewBuilder var content: Content
+    var body: some View {
+        VStack(spacing: 3) {
+            HStack(spacing: 0) { content }
+                .background(RoundedRectangle(cornerRadius: 6).fill(M.raised))
+                .buttonStyle(.plain)
+            Text(label).font(.system(size: 9)).foregroundStyle(M.faint)
+        }
+    }
+}
+
+struct MPlay: View {
+    @ObservedObject var d: Deck
+    var body: some View {
+        Button { d.togglePlay() } label: {
+            Image(systemName: d.playing ? "pause.fill" : "play.fill").font(.system(size: 18))
+                .frame(width: 74, height: 36)
+                .background(RoundedRectangle(cornerRadius: 5).fill(d.playing ? M.play.opacity(0.25) : .clear))
+                .overlay(RoundedRectangle(cornerRadius: 5).stroke(M.play, lineWidth: 2))
+        }.buttonStyle(.plain).padding(.bottom, 12)
+    }
+}
+
+struct MSet: View {
+    @ObservedObject var d: Deck
+    var body: some View {
+        Group2(label: "MIX IN") {
+            Button { d.setMixIn() } label: { Text("Set").font(.system(size: 15, weight: .medium)).frame(width: 64, height: 34) }
+                .help("Set the mix-in point here")
+            Rectangle().fill(M.line).frame(width: 1, height: 22)
+            Button { d.cuePress() } label: { Image(systemName: "arrow.uturn.forward").font(.system(size: 15)).frame(width: 56, height: 34) }
+                .help("Back to the mix-in point (CUE)")
+        }
+    }
+}
+
+struct MLoop: View {
+    @ObservedObject var d: Deck
+    var body: some View {
+        Group2(label: "LOOP") {
+            Button { d.loopSize(-1) } label: { Image(systemName: "chevron.left").frame(width: 32, height: 34) }
+            Button { d.toggleLoop() } label: {
+                Text(beatsText(d.loopBeats)).font(.system(size: 15, weight: .medium)).frame(width: 52, height: 34)
+                    .background(d.looping ? M.play.opacity(0.35) : .clear)
+            }.help("Loop on / off")
+            Button { d.loopSize(1) } label: { Image(systemName: "chevron.right").frame(width: 32, height: 34) }
+        }
+    }
+}
+
+struct MPhrase: View {
+    @ObservedObject var d: Deck
+    var body: some View {
+        Group2(label: "PHRASE") {
+            Button { d.previousSection() } label: { Image(systemName: "backward.fill").frame(width: 46, height: 34) }.help("Previous part")
+            Button { d.nextSection() } label: { Image(systemName: "forward.fill").frame(width: 46, height: 34) }.help("Next part")
+        }
+    }
+}
+
+// MARK: library
+
+struct MLibrary: View {
+    @ObservedObject var lib = Library.shared
+    var body: some View {
+        HStack(spacing: 0) {
+            MSourceIcons()
+            MPlaylists().frame(width: 260)
+            Rectangle().fill(M.line).frame(width: 1)
+            MTrackTable()
+        }
+        .frame(minHeight: 260)
+        .background(M.bg)
+    }
+}
+
+struct MSourceIcons: View {
+    @ObservedObject var lib = Library.shared
+    var body: some View {
+        VStack(spacing: 14) {
+            icon("music.note.house", .collection, "Collection")
+            icon("folder", .folder, "Folders")
+            icon("clock.arrow.circlepath", .history, "History")
+            icon("wand.and.stars", .match, "Match: tempo of the playing deck")
+            Spacer()
+            Button { lib.choose() } label: { Image(systemName: "plus.rectangle.on.folder") }.buttonStyle(.plain).foregroundStyle(M.dim)
+                .help("Choose the music folder")
+        }
+        .font(.system(size: 17)).padding(.vertical, 12).frame(width: 52).background(M.panel)
+    }
+    func icon(_ n: String, _ s: Source, _ h: String) -> some View {
+        Button { lib.source = s } label: {
+            Image(systemName: n).frame(width: 36, height: 32)
+                .background(RoundedRectangle(cornerRadius: 6).fill(lib.source == s ? M.raised : .clear))
+                .foregroundStyle(lib.source == s ? .white : M.dim)
+        }.buttonStyle(.plain).help(h)
+    }
+}
+
+struct MPlaylists: View {
+    @ObservedObject var lib = Library.shared
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("Playlists").font(.system(size: 17, weight: .medium))
+                Spacer()
+                Button { lib.pin(lib.browsePath.path) } label: { Image(systemName: "plus") }.help("Pin the open folder")
+            }
+            .buttonStyle(.plain).foregroundStyle(.white).padding(.horizontal, 16).padding(.vertical, 12)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 1) {
+                    row("music.note", "All Music", .collection)
+                    row("clock", "History", .history)
+                    row("wand.and.stars", "Match", .match)
+                    ForEach(lib.pins, id: \.self) { p in
+                        row("music.note.list", URL(fileURLWithPath: p).lastPathComponent, .pinned(p)).contextMenu { Button("Unpin") { lib.pin(p) } }
+                    }
+                    Text("Folders").font(.system(size: 11, weight: .semibold)).foregroundStyle(M.faint).padding(.leading, 16).padding(.top, 10).padding(.bottom, 4)
+                    ForEach(lib.places, id: \.1) { (n, u) in
+                        Button { lib.source = .folder; lib.browse(u) } label: { line(u.path.hasPrefix("/Volumes") ? "externaldrive" : "folder", n, on: lib.source == .folder && lib.browsePath == u) }
+                            .buttonStyle(.plain)
+                    }
+                    if lib.source == .folder {
+                        ForEach(lib.subfolders, id: \.self) { f in
+                            Button { lib.browse(f) } label: { line("folder", "  " + f.lastPathComponent, on: false) }.buttonStyle(.plain)
+                        }
+                    }
+                }
+                .padding(.horizontal, 8)
+            }
+        }
+    }
+    func row(_ icon: String, _ t: String, _ s: Source) -> some View {
+        Button { lib.source = s } label: { line(icon, t, on: lib.source == s) }.buttonStyle(.plain)
+    }
+    func line(_ icon: String, _ t: String, on: Bool) -> some View {
+        HStack(spacing: 8) { Image(systemName: icon).frame(width: 16); Text(t).lineLimit(1); Spacer() }
+            .font(.system(size: 13)).padding(.horizontal, 8).frame(height: 30)
+            .background(RoundedRectangle(cornerRadius: 5).fill(on ? M.select : .clear))
+            .contentShape(Rectangle())
+    }
+}
+
+struct MTrackTable: View {
+    @ObservedObject var lib = Library.shared
+    var title: String {
+        switch lib.source {
+        case .collection: return "All Music"
+        case .folder: return lib.browsePath.lastPathComponent
+        case .pinned(let p): return URL(fileURLWithPath: p).lastPathComponent
+        case .history: return "History"
+        case .match: return "Match"
+        }
+    }
+    var body: some View {
+        let list = lib.shown
+        let mins = Int(list.reduce(0) { $0 + $1.duration } / 60)
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Text(title).font(.system(size: 13, weight: .semibold))
+                Text("\(list.count) Songs  •  \(mins) min").font(.system(size: 13)).foregroundStyle(M.dim)
+                if lib.scanning { ProgressView().controlSize(.small) }
+                if !lib.analysing.isEmpty { Text("analysing \(lib.analysing)").font(.system(size: 11)).foregroundStyle(M.dim) }
+                Spacer()
+                if lib.loadMode == .alternate {
+                    Text("click loads \(lib.nextDeck == 0 ? "A" : "B")").font(.system(size: 11)).foregroundStyle(M.dim)
+                }
+                HStack(spacing: 3) {
+                    TextField("BPM", text: $lib.bpmMin).frame(width: 36)
+                    Text("–").foregroundStyle(M.faint)
+                    TextField("", text: $lib.bpmMax).frame(width: 36)
+                }.textFieldStyle(.plain).font(.system(size: 12))
+                HStack(spacing: 5) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(M.dim)
+                    TextField("Search in Playlist", text: $lib.search).textFieldStyle(.plain)
+                }
+                .font(.system(size: 12)).padding(.horizontal, 8).frame(width: 220, height: 24)
+                .background(RoundedRectangle(cornerRadius: 5).fill(M.tile))
+            }
+            .padding(.horizontal, 12).frame(height: 36)
+            Table(of: Track.self, selection: $lib.selected, sortOrder: $lib.sort) {
+                TableColumn("") { t in ArtView(url: t.url, size: 30) }.width(36)
+                TableColumn("Title", value: \.title) { t in Text(t.title).lineLimit(1) }
+                TableColumn("Artist", value: \.artist) { t in Text(t.artist).lineLimit(1) }
+                TableColumn("Genre", value: \.genre) { t in Text(t.genre).lineLimit(1) }.width(min: 60, ideal: 110)
+                TableColumn("Time", value: \.duration) { t in Text(t.duration > 0 ? clock2(t.duration, short: true) : "").monospacedDigit() }.width(56)
+                TableColumn("BPM", value: \.bpm) { t in Text(t.bpm > 0 ? String(format: "%.0f", t.bpm) : "").monospacedDigit() }.width(48)
+                TableColumn("Sections") { t in PreviewCell(url: t.url).frame(height: 18) }.width(min: 80, ideal: 130)
+                TableColumn("Label", value: \.label) { t in Text(t.label).lineLimit(1) }.width(min: 60, ideal: 140)
+            } rows: {
+                ForEach(list) { t in TableRow(t).draggable(t.url) }
+            }
+            .contextMenu(forSelectionType: URL.self) { sel in
+                if let u = sel.first {
+                    Button("Load on Deck A") { lib.load(u, deck: 0) }
+                    Button("Load on Deck B") { lib.load(u, deck: 1) }
+                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([u]) }
+                }
+            } primaryAction: { sel in
+                if let u = sel.first, lib.loadMode == .free { lib.loadToFree(u) }
+            }
+            .onChange(of: lib.selected) { _, new in
+                guard let u = new, lib.loadMode == .alternate, !lib.byKnob else { lib.byKnob = false; return }
+                lib.clicked(u)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { if lib.selected == u { lib.selected = nil } }
+            }
+            .scrollContentBackground(.hidden)
+            .environment(\.defaultMinListRowHeight, 34)
+        }
+    }
+}
