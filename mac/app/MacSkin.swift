@@ -201,13 +201,11 @@ struct PhraseMeter: View {
     @ObservedObject var e = DJEngine.shared
     var body: some View {
         VStack(spacing: 0) {
-            TimelineView(.animation) { _ in
-                Canvas { ctx, size in
-                    ruler(ctx, e.decks[0], CGRect(x: 0, y: 4, width: size.width, height: size.height / 2 - 6), up: false)
-                    ruler(ctx, e.decks[1], CGRect(x: 0, y: size.height / 2 + 2, width: size.width, height: size.height / 2 - 6), up: true)
-                    ctx.fill(Path(CGRect(x: size.width / 2 - 1, y: 0, width: 2, height: size.height)), with: .color(.white.opacity(0.9)))
-                }
+            VStack(spacing: 4) {
+                PhraseRuler(d: e.decks[0], up: false)
+                PhraseRuler(d: e.decks[1], up: true)
             }
+            .overlay(Rectangle().fill(Color.white.opacity(0.9)).frame(width: 2))
             .frame(height: 86)
             .padding(.horizontal, 12).padding(.top, 8)
             HStack(spacing: 0) {
@@ -220,6 +218,18 @@ struct PhraseMeter: View {
         .background(RoundedRectangle(cornerRadius: 18).fill(Color(hex: 0x121316)))
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.white.opacity(0.12), lineWidth: 1))
         .shadow(color: .black.opacity(0.6), radius: 18, y: 6)
+    }
+
+}
+
+/// one deck's ruler of the Phrase Meter: it watches its own deck, so it draws as soon as a track is loaded
+struct PhraseRuler: View {
+    @ObservedObject var d: Deck
+    let up: Bool
+    var body: some View {
+        TimelineView(.animation) { _ in
+            Canvas { ctx, size in ruler(ctx, d, CGRect(origin: .zero, size: size), up: up) }
+        }
     }
 
     func ruler(_ ctx: GraphicsContext, _ d: Deck, _ r: CGRect, up: Bool) {
@@ -401,14 +411,14 @@ struct MCentre: View {
     @ObservedObject var e = DJEngine.shared
     var body: some View {
         HStack(spacing: 6) {
-            MRing(d: e.decks[0]).frame(width: 150, height: 150)
+            MRing(d: e.decks[0]).frame(width: 128, height: 128)
             MChannel(d: e.decks[0])
             VStack(spacing: 2) { ScrollWave(d: e.decks[0]); ScrollWave(d: e.decks[1]) }
-                .frame(width: 210).padding(.top, 70)
+                .frame(width: 190).padding(.top, 70)
             MChannel(d: e.decks[1])
-            MRing(d: e.decks[1]).frame(width: 150, height: 150)
+            MRing(d: e.decks[1]).frame(width: 128, height: 128)
         }
-        .frame(width: 430 + 170, alignment: .bottom)
+        .frame(width: 560, alignment: .bottom)
         .padding(.bottom, 8)
     }
 }

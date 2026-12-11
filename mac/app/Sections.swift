@@ -259,6 +259,28 @@ enum Sections {
                     if letter < 0 { letter = min(letters.count, 2); if letters.count < 3 { letters.append(i) } }
                     out[i].1 = "PART " + String(UnicodeScalar(UInt8(65 + letter)))
                 }
+                // djay 6 names every song part Verse / Chorus (Marko, 11.12.2026: "the same section recognition as DJ Pro 6"):
+                // the groups of similar parts are named by loudness: the loudest group CHORUS, the others VERSE, and a group
+                // heard only once after the second chorus BRIDGE. (Mac v3; to be ported to sectionnames.cpp for Android.)
+                var groups: [String: [Int]] = [:]
+                for i in mids { groups[out[i].1, default: []].append(i) }
+                if groups.count >= 2 {
+                    func mean(_ g: [Int]) -> Double {
+                        var e = 0.0, l = 0.0
+                        for i in g { let n = Double(parts[i].to - parts[i].from); e += parts[i].energy * n; l += n }
+                        return l > 0 ? e / l : 0
+                    }
+                    let loudest = groups.max { mean($0.value) < mean($1.value) }!.key
+                    var choruses = 0
+                    for i in mids {
+                        let g = out[i].1
+                        if g == loudest { if i == 0 || out[i - 1].1 != "CHORUS" { choruses += 1 }; out[i].1 = "CHORUS" }
+                        else if groups[g]!.count == 1 && choruses >= 2 { out[i].1 = "BRIDGE" }
+                        else { out[i].1 = "VERSE" }
+                    }
+                } else {
+                    for i in mids { out[i].1 = "VERSE" }
+                }
             }
             return merge(out, club: club)
         }

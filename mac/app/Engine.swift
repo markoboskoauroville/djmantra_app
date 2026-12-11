@@ -155,6 +155,22 @@ final class Deck: ObservableObject, Identifiable {
             eng.connect(player, to: tp, format: ff); eng.connect(tp, to: eq, format: ff); eng.connect(eq, to: strip, format: ff)
             url = u; duration = Double(frames) / sr; startFrame = 0; pausedFrame = 0; cue = 0
             title = t ?? u.deletingPathExtension().lastPathComponent; artist = a ?? ""
+            if t == nil || t == u.deletingPathExtension().lastPathComponent {
+                // a file loaded before its tags were read (the file picker, a drop from Finder, the start): read them now
+                Task { [weak self] in
+                    guard let md = try? await AVURLAsset(url: u).load(.commonMetadata) else { return }
+                    var ti: String?, ar: String?
+                    for item in md {
+                        if item.commonKey == .commonKeyTitle { ti = try? await item.load(.stringValue) }
+                        if item.commonKey == .commonKeyArtist { ar = try? await item.load(.stringValue) }
+                    }
+                    await MainActor.run {
+                        guard let self = self, self.url == u else { return }
+                        if let ti = ti, !ti.isEmpty { self.title = ti }
+                        if let ar = ar, !ar.isEmpty { self.artist = ar }
+                    }
+                }
+            }
             loaded = true; synced = false; pitch = 0; wave = nil; sections = []; looping = false; loopFrames = nil
             let known = Library.shared.analysis(u)
             bpm = known?.bpm; beatOffset = known?.offset; sections = known?.sections ?? []
