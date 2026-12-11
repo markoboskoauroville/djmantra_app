@@ -20,7 +20,7 @@ struct Track: Identifiable, Hashable {
 
 struct Meta { var title: String, artist: String, duration: Double, genre: String, label: String }
 
-struct Known: Codable { var bpm: Double; var offset: Double; var sections: [Section]; var preview: [UInt8] }
+struct Known: Codable { var bpm: Double; var offset: Double; var sections: [Section]; var preview: [UInt8]; var key: String? = nil }
 
 enum Source: Hashable { case collection, folder, pinned(String), history, match }
 
@@ -240,7 +240,7 @@ final class Library: ObservableObject {
         var prev: [UInt8] = []
         let n = 160, c = r.wave.count
         if c > 0 { for k in 0..<n { let a = k * c / n, e = max(a + 1, (k + 1) * c / n); var m: UInt8 = 0; for i in a..<min(e, c) { m = max(m, r.wave.low[i], r.wave.mid[i], r.wave.high[i]) }; prev.append(m) } }
-        known[u.path] = Known(bpm: b, offset: r.offset ?? 0, sections: r.sections, preview: prev)
+        known[u.path] = Known(bpm: b, offset: r.offset ?? 0, sections: r.sections, preview: prev, key: r.key)
         save()
         objectWillChange.send()
     }
@@ -282,7 +282,10 @@ final class Library: ObservableObject {
         DispatchQueue.global(qos: .utility).async {
             for (i, u) in todo.enumerated() {
                 if self.batch != mine { return }
-                if let r = Analysis.run(u) { DispatchQueue.main.async { self.remember(u, r) } }
+                if var r = Analysis.run(u) {
+                    let k = Keys.detect(u, r.sections); r.sections = k.sections; r.key = k.overall
+                    DispatchQueue.main.async { self.remember(u, r) }
+                }
                 DispatchQueue.main.async { if self.batch == mine { self.analysing = "\(i + 1) / \(todo.count)" } }
             }
             DispatchQueue.main.async { if self.batch == mine { self.analysing = "" } }

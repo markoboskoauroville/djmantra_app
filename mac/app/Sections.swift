@@ -7,6 +7,7 @@ import Foundation
 struct Section: Codable, Hashable {
     var start: Double      // seconds
     var name: String
+    var key: String? = nil // the key of this part ("Am", "F#"), see KeyDetect.swift
 }
 
 enum Sections {

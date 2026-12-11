@@ -14,7 +14,7 @@ struct Wave {
     func peak(_ i: Int) -> Float { Float(max(low[i], mid[i], high[i])) / 255 }
 }
 
-struct AnalysisResult { let wave: Wave; let bpm: Double?; let offset: Double?; let sections: [Section] }
+struct AnalysisResult { let wave: Wave; let bpm: Double?; let offset: Double?; var sections: [Section]; var key: String? = nil }
 
 /// a 2nd-order filter (RBJ cookbook); two in a row make the 4th order of DJ Mantra's Bessel bands
 struct Biquad {

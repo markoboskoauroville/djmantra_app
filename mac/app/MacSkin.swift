@@ -117,6 +117,8 @@ struct MDeckTop: View {
                     HStack(spacing: 10) {
                         Text(d.artist).lineLimit(1)
                         Text(d.bpm.map { String(format: "%.0f BPM", $0) } ?? (d.analysing ? "… BPM" : ""))
+                        // the key now (of the part under the playhead, moved by KEY ‹ ›), the overall key in the tooltip
+                        if let k = d.keyNow { Text("\(k) \(Keys.camelot(k))").help("Key of this part. Whole song: \(d.key ?? "?")").foregroundStyle(M.text) }
                     }.font(.system(size: 13)).foregroundStyle(M.dim)
                 }
                 .frame(maxWidth: .infinity, alignment: right ? .trailing : .leading)
@@ -374,7 +376,7 @@ struct MPads: View {
                         GridRow {
                             ForEach(0..<4) { col in
                                 let i = row * 4 + col
-                                MPad(section: i < d.sections.count ? d.sections[i] : nil, label: i < d.sections.count ? d.sectionFull(i) : "", current: now == i) {
+                                MPad(section: i < d.sections.count ? d.sections[i] : nil, label: i < d.sections.count ? d.sectionFull(i) + (d.sectionKeyText(i).isEmpty ? "" : "\n" + d.sectionKeyText(i)) : "", current: now == i) {
                                     if i < d.sections.count { d.seek(to: d.sections[i].start) }
                                 }
                                 .contextMenu { SectionMenu(d: d, i: i) }

@@ -20,6 +20,7 @@ enum Shortcuts {
     0 - t cue:3
     0 - w cue:0
     0 sm d double
+    0 s 2 matchkey
     0 sa a reset
     0 sa q clearcues
     0 c 1 roll:0.0625
@@ -66,6 +67,7 @@ enum Shortcuts {
     1 - u cue:2
     1 - y cue:3
     1 sm j double
+    1 s 9 matchkey
     1 sa l reset
     1 sa p clearcues
     1 c 0 roll:0.0625
@@ -215,6 +217,9 @@ enum Shortcuts {
             case "loopdouble": d.loopDouble()
             case "loophalf": d.loopHalf()
             case "tap": d.tap()
+            case "matchkey": d.matchKey()
+            case "keyup": d.shiftKey(1)
+            case "keydown": d.shiftKey(-1)
             default:
                 if act.hasPrefix("cue:"), let i = Int(act.dropFirst(4)) { d.cueJump(i) }
                 else if act.hasPrefix("setcue:"), let i = Int(act.dropFirst(7)) { d.setCuePoint(i) }

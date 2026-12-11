@@ -174,6 +174,7 @@ final class Api {
                 case "quantize": if let x = v as? Bool { d.quantize = x; done.append(k) }
                 case "loopBeats": if let x = num(v) { d.loopBeats = max(0.0625, min(32, x)); done.append(k) }
                 case "jumpBeats": if let x = num(v) { d.jumpBeats = max(0.25, min(64, x)); done.append(k) }
+                case "keyShift": if let x = num(v) { d.keyShift = max(-12, min(12, Int(x))); done.append(k) }
                 case "bpm": if let x = num(v), x > 40, x < 250 { d.bpm = x; done.append(k) }
                 case "sync": if let x = v as? Bool { if x { DJEngine.shared.sync(d) } else { d.synced = false }; done.append(k) }
                 case "loop": if let x = v as? Bool { if x != d.looping { d.toggleLoop() }; done.append(k) }
@@ -220,7 +221,8 @@ final class Api {
             "volume": d.volume, "gain": d.gain, "low": d.low, "mid": d.mid, "high": d.high, "filter": d.filter,
             "looping": d.looping, "loopBeats": d.loopBeats, "jumpBeats": d.jumpBeats,
             "cuePoints": d.cuePoints.map { v -> Any in if let v = v { return v } else { return NSNull() } }, "mixIn": d.cue, "analysing": d.analysing,
-            "sections": d.sections.map { ["start": $0.start, "name": $0.name] as [String: Any] },
+            "sections": d.sections.indices.map { i -> [String: Any] in ["start": d.sections[i].start, "name": d.sections[i].name, "label": d.sectionFull(i), "key": d.sections[i].key ?? NSNull()] },
+            "key": d.key ?? NSNull(), "keyNow": d.keyNow ?? NSNull(), "keyShift": d.keyShift,
             "section": d.sectionIndex(d.time).map { d.sections[$0].name } ?? NSNull(),
         ]
     }

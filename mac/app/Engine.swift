@@ -105,6 +105,8 @@ final class Deck: ObservableObject, Identifiable {
     @Published var quantize = true
     /// cue points 1-4 (the keys W E R T / O I U Y of djay's Default set), kept per track
     @Published var cuePoints: [Double?] = [nil, nil, nil, nil]
+    @Published var key: String?                 // overall key of the song
+    @Published var keyShift = 0 { didSet { applyRate() } }   // semitones, KEY ‹ ›
     @Published var gain: Double = 0.5 { didSet { applyGain() } }       // 0.5 = 0 dB, ±12 dB (the mixer's GAIN)
     var loopInPoint: Double?
     var lastLoop: (Double, Double)?
@@ -204,16 +206,17 @@ final class Deck: ObservableObject, Identifiable {
             loaded = true; synced = false; pitch = 0; wave = nil; sections = []; looping = false; loopFrames = nil
             loopInPoint = nil; lastLoop = nil; cuePoints = CueStore.get(u)
             let known = Library.shared.analysis(u)
-            bpm = known?.bpm; beatOffset = known?.offset; sections = known?.sections ?? []
+            bpm = known?.bpm; beatOffset = known?.offset; sections = known?.sections ?? []; key = known?.key; keyShift = 0
             analysing = true
             DispatchQueue.global(qos: .userInitiated).async {
-                let r = Analysis.run(u, known: known.map { ($0.bpm, $0.offset) })
+                var r = Analysis.run(u, known: known.map { ($0.bpm, $0.offset) })
+                if r != nil { let k = Keys.detect(u, r!.sections); r!.sections = k.sections; r!.key = k.overall }
                 DispatchQueue.main.async {
                     guard self.url == u else { return }
                     self.analysing = false
                     guard let r = r else { return }
                     self.wave = r.wave
-                    self.bpm = r.bpm; self.beatOffset = r.offset; self.sections = r.sections
+                    self.bpm = r.bpm; self.beatOffset = r.offset; self.sections = r.sections; self.key = r.key
                     Library.shared.remember(u, r)
                     if self.cue == 0, let o = self.beatOffset { self.cue = max(0, o.truncatingRemainder(dividingBy: 60 / (self.bpm ?? 120))) }
                 }
@@ -488,7 +491,7 @@ final class Deck: ObservableObject, Identifiable {
     func applyRate() {
         let r = max(0.25, min(4, speed + bend))
         tp.rate = Float(r)
-        tp.pitch = keyLock ? 0 : Float(1200 * log2(r))
+        tp.pitch = (keyLock ? 0 : Float(1200 * log2(r))) + Float(keyShift * 100)
     }
 
     func applyGain() { strip.outputVolume = Float(volume * xfade * pow(10, (gain - 0.5) * 24 / 20)) }

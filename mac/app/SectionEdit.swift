@@ -1,6 +1,7 @@
 // SectionEdit.swift: section labels (type + running number + beats) and the edits of the right-click menu (Marko, 11.12.2026:
 // "next to verse in parentheses how many beats ... all sections always need to have number and the letters"; right click on a section).
 import AppKit
+import SwiftUI
 
 extension Deck {
     static let sectionTypes = ["INTRO", "VERSE", "CHORUS", "BRIDGE", "INSTRUMENTAL", "BREAK", "BUILD-UP", "DROP", "BREAKDOWN", "OUTRO"]
@@ -25,7 +26,7 @@ extension Deck {
         let s = sections[i].start, e = sectionEnd(i)
         let t = gridSnap((time > s + 1 && time < e - 1) ? time : (s + e) / 2)
         guard t > s + 0.5, t < e - 0.5 else { return }
-        sections.insert(Section(start: t, name: sections[i].name), at: i + 1); saveSections()
+        sections.insert(Section(start: t, name: sections[i].name, key: sections[i].key), at: i + 1); saveSections()
     }
     func sectionMerge(_ i: Int) { guard i + 1 < sections.count else { return }; sections.remove(at: i + 1); saveSections() }
     func sectionDelete(_ i: Int) {
