@@ -64,8 +64,9 @@ final class Library: ObservableObject {
         store = dir.appendingPathComponent("analysis-v2.json")
         if let d = try? Data(contentsOf: store), let j = try? JSONDecoder().decode([String: Known].self, from: d) { known = j }
         let music = FileManager.default.urls(for: .musicDirectory, in: .userDomainMask).first ?? URL(fileURLWithPath: NSHomeDirectory())
-        folder = UserDefaults.standard.string(forKey: "folder").map { URL(fileURLWithPath: $0) } ?? music
-        browsePath = folder ?? music
+        let f = UserDefaults.standard.string(forKey: "folder").map { URL(fileURLWithPath: $0) } ?? music
+        browsePath = f
+        folder = f
         scan()
         browse(browsePath)
     }
