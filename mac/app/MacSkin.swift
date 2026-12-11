@@ -35,7 +35,7 @@ struct MacSkinView: View {
                 VStack(spacing: 0) {
                     HStack(spacing: 0) {
                         MDeckTop(d: e.decks[0])
-                        PhraseMeter().frame(width: 560, height: 100).padding(.vertical, 2)
+                        PhraseMeter().frame(width: 300, height: 100).padding(.vertical, 2)
                         MDeckTop(d: e.decks[1])
                     }
                     HStack(spacing: 0) {
@@ -199,19 +199,22 @@ struct MOverview: View {
 struct PhraseMeter: View {
     @ObservedObject var e = DJEngine.shared
     var body: some View {
-        HStack(spacing: 0) {
-            PhraseHalf(d: e.decks[0])
-            VStack(spacing: 3) {
+        VStack(spacing: 4) {
+            VStack(spacing: 2) {
                 PhraseRuler(d: e.decks[0], up: false)
                 PhraseRuler(d: e.decks[1], up: true)
             }
             .overlay(Rectangle().fill(Color.white.opacity(0.9)).frame(width: 2))
-            .frame(width: 230)
-            .padding(.vertical, 8)
-            PhraseHalf(d: e.decks[1])
+            .frame(height: 54)
+            HStack(spacing: 0) {
+                PhraseHalf(d: e.decks[0])
+                Rectangle().fill(M.line).frame(width: 1, height: 26)
+                PhraseHalf(d: e.decks[1])
+            }
         }
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color(hex: 0x0E0F11)))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.1), lineWidth: 1))
+        .padding(.horizontal, 8).padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color(hex: 0x0E0F11)))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.1), lineWidth: 1))
     }
 }
 
@@ -261,21 +264,17 @@ struct PhraseHalf: View {
         TimelineView(.periodic(from: .now, by: 0.1)) { _ in
             let i = d.sectionIndex(d.time)
             let name = i.map { d.sections[$0].name }
-            VStack(spacing: 1) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(d.beatsToNext(d.time).map { "- \($0)" } ?? "–").font(.system(size: 22, weight: .medium).monospacedDigit())
-                }
-                Text(name.map(M.nice) ?? (d.analysing ? "SECTIONS…" : " ")).font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(name.map(M.part) ?? M.dim).lineLimit(1)
-                HStack(spacing: 6) {
-                    Button { d.previousSection() } label: { Image(systemName: "chevron.left").font(.system(size: 12, weight: .bold)) }
-                    Text("PHRASE").font(.system(size: 11, weight: .semibold)).foregroundStyle(M.dim)
-                        .padding(.horizontal, 7).padding(.vertical, 2)
-                        .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color.white.opacity(0.2), lineWidth: 1))
-                    Button { d.nextSection() } label: { Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)) }
-                }
-                .buttonStyle(.plain).foregroundStyle(M.dim)
+            // one line: ‹  -16  Verse  ›
+            HStack(spacing: 4) {
+                Button { d.previousSection() } label: { Image(systemName: "chevron.left").font(.system(size: 10, weight: .bold)) }
+                    .help("PHRASE: previous part")
+                Text(d.beatsToNext(d.time).map { "-\($0)" } ?? "–").font(.system(size: 14, weight: .semibold).monospacedDigit())
+                Text(name.map(M.nice) ?? (d.analysing ? "…" : "")).font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(name.map(M.part) ?? M.dim).lineLimit(1).minimumScaleFactor(0.7)
+                Button { d.nextSection() } label: { Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)) }
+                    .help("PHRASE: next part")
             }
+            .buttonStyle(.plain).foregroundStyle(M.text)
             .frame(maxWidth: .infinity)
         }
     }
