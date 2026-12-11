@@ -397,7 +397,7 @@ struct MPad: View {
     }
 }
 
-func beatsText(_ b: Double) -> String { b >= 1 ? String(Int(b)) : (b == 0.5 ? "1/2" : "1/4") }
+func beatsText(_ b: Double) -> String { b >= 1 ? String(Int(b)) : "1/\(Int((1 / b).rounded()))" }
 
 // MARK: centre: the two part rings, the mixer and the moving waveforms
 

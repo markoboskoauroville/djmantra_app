@@ -36,6 +36,27 @@ final class DJEngine: ObservableObject {
 
     func other(_ d: Deck) -> Deck { decks[d.id == 0 ? 1 : 0] }
 
+    /// the deck that is heard: the one playing with the crossfader and volume open
+    var active: Deck {
+        let a = decks[0], b = decks[1]
+        if a.playing != b.playing { return a.playing ? a : b }
+        return a.xfade * a.volume >= b.xfade * b.volume ? a : b
+    }
+
+    private var slide: Timer?
+    /// a transition of the crossfader to a place, over some seconds (djay: ← → ⌘↑ "Transition to left / right / middle")
+    func transition(to x: Double, seconds: Double = 4) {
+        slide?.invalidate()
+        let from = crossfader, t0 = Date()
+        slide = Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { [weak self] t in
+            guard let self = self else { t.invalidate(); return }
+            let p = min(1, Date().timeIntervalSince(t0) / max(0.05, seconds))
+            self.crossfader = from + (x - from) * p
+            if p >= 1 { t.invalidate() }
+        }
+    }
+    func jump(to x: Double) { slide?.invalidate(); crossfader = x }
+
     /// SYNC: tempo to the other deck's, then the beats in line when both play.
     func sync(_ d: Deck) {
         let o = other(d)
@@ -82,6 +103,15 @@ final class Deck: ObservableObject, Identifiable {
     @Published var loopBeats: Double = 4
     @Published var looping = false
     @Published var quantize = true
+    /// cue points 1-4 (the keys W E R T / O I U Y of djay's Default set), kept per track
+    @Published var cuePoints: [Double?] = [nil, nil, nil, nil]
+    @Published var gain: Double = 0.5 { didSet { applyGain() } }       // 0.5 = 0 dB, ±12 dB (the mixer's GAIN)
+    var loopInPoint: Double?
+    var lastLoop: (Double, Double)?
+    var rollFrom: (time: Double, at: Date)?
+    var stash: [String: Double] = [:]
+    var taps: [Date] = []
+    var jumpBeats: Double = 4
     /// while looping: the loop in frames and the player's frame count where the loop first starts (after the lead-in)
     private var loopFrames: (start: AVAudioFramePosition, end: AVAudioFramePosition, lead: AVAudioFramePosition)?
     @Published var keyLock = true { didSet { applyRate() } }
@@ -172,6 +202,7 @@ final class Deck: ObservableObject, Identifiable {
                 }
             }
             loaded = true; synced = false; pitch = 0; wave = nil; sections = []; looping = false; loopFrames = nil
+            loopInPoint = nil; lastLoop = nil; cuePoints = CueStore.get(u)
             let known = Library.shared.analysis(u)
             bpm = known?.bpm; beatOffset = known?.offset; sections = known?.sections ?? []
             analysing = true
@@ -232,7 +263,7 @@ final class Deck: ObservableObject, Identifiable {
 
     // MARK: loops
 
-    static let loopSizes: [Double] = [0.25, 0.5, 1, 2, 4, 8, 16, 32]
+    static let loopSizes: [Double] = [0.0625, 0.125, 0.25, 0.5, 1, 2, 4, 8, 16, 32]
 
     /// LOOP: from the beat here (or the loop's own start when it is on), loopBeats long; again = off, playing on
     func toggleLoop() {
@@ -252,6 +283,7 @@ final class Deck: ObservableObject, Identifiable {
 
     func exitLoop() {
         let t = time
+        if let r = loopRange { lastLoop = r }
         looping = false
         loopFrames = nil
         pausedFrame = AVAudioFramePosition(t * sr)
@@ -271,6 +303,81 @@ final class Deck: ObservableObject, Identifiable {
             if playing { reschedule(play: true) }
         }
     }
+
+    /// a loop from start to end (seconds), whatever the size setting says
+    func startLoop(_ start: Double, _ end: Double) {
+        guard loaded, end > start + 0.01 else { return }
+        let t = time
+        looping = true
+        loopFrames = (AVAudioFramePosition(max(0, start) * sr), AVAudioFramePosition(min(duration, end) * sr), 0)
+        pausedFrame = AVAudioFramePosition(max(start, min(t, end - 0.001)) * sr)
+        if playing { reschedule(play: true) }
+    }
+    var beatLen: Double { 60 / (bpm ?? 120) }
+    func gridSnap(_ t: Double) -> Double {
+        guard quantize, let o = beatOffset else { return t }
+        return o + ((t - o) / beatLen).rounded() * beatLen
+    }
+
+    /// keys S / J: the loop's in point; while a loop runs they halve it
+    func loopInPress() { if looping { loopSize(-1) } else { loopInPoint = gridSnap(time) } }
+    /// keys D / K: the loop's out point (the loop starts); while a loop runs they halve it
+    func loopOutPress() {
+        if looping { loopSize(-1); return }
+        let a = loopInPoint ?? gridSnap(time) - loopBeats * beatLen
+        let b = gridSnap(time)
+        if b > a + 0.01 { startLoop(a, b); loopInPoint = nil }
+    }
+    /// ⌥A / ⌥L: out of the loop; again = back into the last one
+    func reloop() { if looping { exitLoop() } else if let l = lastLoop { startLoop(l.0, l.1) } }
+    func loopDouble() { if looping { loopSize(1) } else { loopBeats = min(32, loopBeats * 2) } }
+    func loopHalf() { if looping { loopSize(-1) } else { loopBeats = max(0.0625, loopBeats / 2) } }
+
+    /// ⌃1-5 / ⌃0 6-9: a loop roll while the key is held, the track goes on underneath and comes back on release
+    func rollStartLoop(_ beats: Double) {
+        guard loaded, rollFrom == nil else { return }
+        rollFrom = (time, Date())
+        let a = gridSnap(time)
+        startLoop(a, a + beats * beatLen)
+    }
+    func rollEnd() {
+        guard let r = rollFrom else { return }
+        rollFrom = nil
+        looping = false; loopFrames = nil
+        seek(to: r.time + Date().timeIntervalSince(r.at) * speed)
+    }
+
+    func beatJump(_ dir: Double) { seek(to: max(0, min(duration, time + dir * jumpBeats * beatLen))) }
+
+    // cue points: pressing an empty one sets it here
+    func cueJump(_ i: Int) {
+        guard loaded, i < 4 else { return }
+        if let c = cuePoints[i] { seek(to: c) } else { setCuePoint(i) }
+    }
+    func setCuePoint(_ i: Int) {
+        guard loaded, i < 4, let u = url else { return }
+        cuePoints[i] = gridSnap(time); CueStore.set(u, cuePoints)
+    }
+    func clearCues() { cuePoints = [nil, nil, nil, nil]; if let u = url { CueStore.set(u, cuePoints) } }
+
+    func step(_ kp: ReferenceWritableKeyPath<Deck, Double>, _ d: Double) { self[keyPath: kp] = max(0, min(1, self[keyPath: kp] + d)) }
+    /// kill (the key twice brings it back)
+    func kill(_ name: String, _ kp: ReferenceWritableKeyPath<Deck, Double>) {
+        if let old = stash[name] { self[keyPath: kp] = old; stash[name] = nil }
+        else { stash[name] = self[keyPath: kp]; self[keyPath: kp] = 0 }
+    }
+    func tempoStep(_ d: Double) { pitch = max(-range, min(range, pitch + d)); synced = false }
+    func resetSliders() { low = 0.5; mid = 0.5; high = 0.5; filter = 0.5; gain = 0.5; pitch = 0; synced = false }
+
+    /// ⌥⌘2: tap the beat, the tempo follows after three taps
+    func tap() {
+        let now = Date()
+        taps = taps.filter { now.timeIntervalSince($0) < 2.5 } + [now]
+        guard taps.count >= 3 else { return }
+        let gaps = zip(taps.dropFirst(), taps).map { $0.timeIntervalSince($1) }
+        bpm = 60 / (gaps.reduce(0, +) / Double(gaps.count))
+    }
+    func setDownbeat() { beatOffset = time.truncatingRemainder(dividingBy: beatLen) }
 
     var loopRange: (Double, Double)? { loopFrames.map { (Double($0.start) / sr, Double($0.end) / sr) } }
 
@@ -384,7 +491,7 @@ final class Deck: ObservableObject, Identifiable {
         tp.pitch = keyLock ? 0 : Float(1200 * log2(r))
     }
 
-    func applyGain() { strip.outputVolume = Float(volume * xfade) }
+    func applyGain() { strip.outputVolume = Float(volume * xfade * pow(10, (gain - 0.5) * 24 / 20)) }
 
     /// knob 0...1, middle = flat; left of the middle cuts down to a kill (-40 dB), right boosts up to +6 dB
     static func db(_ v: Double) -> Float {
@@ -407,5 +514,20 @@ final class Deck: ObservableObject, Identifiable {
             let k = (filter - 0.53) / 0.47
             hp.bypass = false; hp.frequency = Float(20 * pow(6000.0 / 20.0, k)); lp.bypass = true
         } else { lp.bypass = true; hp.bypass = true }
+    }
+}
+
+
+/// the cue points of every track, kept between runs
+enum CueStore {
+    static func get(_ u: URL) -> [Double?] {
+        let d = UserDefaults.standard.dictionary(forKey: "cuePoints") as? [String: [Double]] ?? [:]
+        let v = d[u.path] ?? []
+        return (0..<4).map { $0 < v.count && v[$0] >= 0 ? v[$0] : nil }
+    }
+    static func set(_ u: URL, _ c: [Double?]) {
+        var d = UserDefaults.standard.dictionary(forKey: "cuePoints") as? [String: [Double]] ?? [:]
+        d[u.path] = c.map { $0 ?? -1 }
+        UserDefaults.standard.set(d, forKey: "cuePoints")
     }
 }

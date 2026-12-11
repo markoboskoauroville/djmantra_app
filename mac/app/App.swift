@@ -8,7 +8,7 @@
 import AppKit
 import SwiftUI
 
-let VERSION = 3
+let VERSION = 4
 let APP_NAME = "DJ Mantra"
 
 @main
@@ -55,19 +55,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// keyboard, when no text field has the focus: Q / W = cue / play A, O / P = cue / play B, Space = play the deck under way
     func keys() {
-        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { ev in
-            if ev.modifierFlags.contains(.command) { return ev }
-            if NSApp.keyWindow?.firstResponder is NSText { return ev }
-            let d = DJEngine.shared.decks
-            switch ev.charactersIgnoringModifiers?.lowercased() {
-            case "q": d[0].cuePress()
-            case "w": d[0].togglePlay()
-            case "o": d[1].cuePress()
-            case "p": d[1].togglePlay()
-            default: return ev
-            }
-            Midi.shared.leds()
-            return nil
+        // djay Pro's Default keyboard set (Shortcuts.swift)
+        NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { ev in
+            Shortcuts.handle(ev, down: ev.type == .keyDown) ? nil : ev
         }
     }
 
