@@ -169,12 +169,17 @@ enum Shortcuts {
         guard let k = key(e), let row = byDeck[k] else { return false }
         let plainArrow = (k == "|left" || k == "|right")
         if plainArrow && r is NSTableView { return false }                  // arrows move through the list first
-        let en = DJEngine.shared
-        let act = row.act
-        let repeats = e.isARepeat
-        func deck() -> Deck? { row.target == "0" ? en.decks[0] : (row.target == "1" ? en.decks[1] : nil) }
         let repeatable = ["bend-", "bend+", "volup", "voldown", "stepleft", "stepright", "tempo-", "tempo+", "gain-", "gain+", "low-", "low+", "mid-", "mid+", "high-", "high+"]
-        if repeats && !repeatable.contains(act) { return true }
+        if e.isARepeat && !repeatable.contains(row.act) { return true }
+        return run(row.act, target: row.target, code: e.keyCode)
+    }
+
+    /// one action of the table (also the API's /do): target "0" deck 1, "1" deck 2, anything else mixer, general or library.
+    /// `code` is the key whose release ends a loop roll; nil = the API, the roll ends after `rollHold` seconds.
+    @discardableResult
+    static func run(_ act: String, target: String, code: UInt16? = nil, rollHold: Double = 1) -> Bool {
+        let en = DJEngine.shared
+        func deck() -> Deck? { target == "0" ? en.decks[0] : (target == "1" ? en.decks[1] : nil) }
         if let d = deck() {
             switch act {
             case "play": d.togglePlay()
@@ -214,7 +219,9 @@ enum Shortcuts {
                 if act.hasPrefix("cue:"), let i = Int(act.dropFirst(4)) { d.cueJump(i) }
                 else if act.hasPrefix("setcue:"), let i = Int(act.dropFirst(7)) { d.setCuePoint(i) }
                 else if act.hasPrefix("roll:"), let b = Double(act.dropFirst(5)) {
-                    d.rollStartLoop(b); held[e.keyCode] = { d.rollEnd() }
+                    d.rollStartLoop(b)
+                    if let c = code { held[c] = { d.rollEnd() } }
+                    else { DispatchQueue.main.asyncAfter(deadline: .now() + rollHold) { d.rollEnd() } }
                 } else { return false }
             }
         } else {
