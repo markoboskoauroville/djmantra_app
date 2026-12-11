@@ -171,7 +171,7 @@ struct MOverview: View {
                     let now = d.sectionIndex(d.time) == i
                     let r = CGRect(x: x0, y: size.height - strip, width: max(1, x1 - x0 - 1), height: strip)
                     ctx.fill(Path(r), with: .color(M.part(s.name).opacity(now ? 0.55 : 0.18)))
-                    if r.width > 28 { ctx.draw(Text(M.nice(s.name)).font(.system(size: 9)).foregroundColor(now ? .white : M.part(s.name)), at: CGPoint(x: r.midX, y: r.midY)) }
+                    if r.width > 28 { ctx.draw(Text(r.width > 90 ? d.sectionFull(i) : d.sectionLabel(i)).font(.system(size: 9)).foregroundColor(now ? .white : M.part(s.name)), at: CGPoint(x: r.midX, y: r.midY)) }
                     // the part start marker (djay's little triangles)
                     var tri = Path(); tri.move(to: CGPoint(x: x0 - 4, y: 0)); tri.addLine(to: CGPoint(x: x0 + 4, y: 0)); tri.addLine(to: CGPoint(x: x0, y: 6)); tri.closeSubpath()
                     ctx.stroke(tri, with: .color(M.part(s.name)), lineWidth: 1)
@@ -183,6 +183,17 @@ struct MOverview: View {
             }
         }
         .contentShape(Rectangle())
+        .overlay(alignment: .topLeading) {
+            // right click on any part of the overview: that section's menu
+            ZStack(alignment: .topLeading) {
+                ForEach(Array(d.sections.enumerated()), id: \.offset) { i, s in
+                    let x0 = d.duration > 0 ? CGFloat(s.start / d.duration) * width : 0
+                    let x1 = d.duration > 0 ? CGFloat(d.sectionEnd(i) / d.duration) * width : 0
+                    Color.clear.contentShape(Rectangle()).frame(width: max(1, x1 - x0), height: 200)
+                        .offset(x: x0).contextMenu { SectionMenu(d: d, i: i) }
+                }
+            }
+        }
         .gesture(DragGesture(minimumDistance: 0).onEnded { v in
             guard d.duration > 0 else { return }
             let at = Double(v.location.x / max(1, width)) * d.duration
@@ -263,14 +274,15 @@ struct PhraseHalf: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.1)) { _ in
             let i = d.sectionIndex(d.time)
-            let name = i.map { d.sections[$0].name }
+            let name = i.map { d.sectionFull($0) }
             // one line: ‹  -16  Verse  ›
             HStack(spacing: 4) {
                 Button { d.previousSection() } label: { Image(systemName: "chevron.left").font(.system(size: 10, weight: .bold)) }
                     .help("PHRASE: previous part")
                 Text(d.beatsToNext(d.time).map { "-\($0)" } ?? "–").font(.system(size: 14, weight: .semibold).monospacedDigit())
-                Text(name.map(M.nice) ?? (d.analysing ? "…" : "")).font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(name.map(M.part) ?? M.dim).lineLimit(1).minimumScaleFactor(0.7)
+                Text(name ?? (d.analysing ? "…" : "")).font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(i.map { M.part(d.sections[$0].name) } ?? M.dim).lineLimit(1).minimumScaleFactor(0.6)
+                    .contextMenu { if let i = i { SectionMenu(d: d, i: i) } }
                 Button { d.nextSection() } label: { Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)) }
                     .help("PHRASE: next part")
             }
@@ -362,9 +374,10 @@ struct MPads: View {
                         GridRow {
                             ForEach(0..<4) { col in
                                 let i = row * 4 + col
-                                MPad(section: i < d.sections.count ? d.sections[i] : nil, current: now == i) {
+                                MPad(section: i < d.sections.count ? d.sections[i] : nil, label: i < d.sections.count ? d.sectionFull(i) : "", current: now == i) {
                                     if i < d.sections.count { d.seek(to: d.sections[i].start) }
                                 }
+                                .contextMenu { SectionMenu(d: d, i: i) }
                             }
                         }
                     }
@@ -382,11 +395,11 @@ struct MPads: View {
 }
 
 struct MPad: View {
-    let section: Section?, current: Bool, action: () -> Void
+    let section: Section?, label: String, current: Bool, action: () -> Void
     var body: some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 10) {
-                Text(section.map { M.nice($0.name) } ?? "").font(.system(size: 14)).foregroundStyle(.white.opacity(0.85))
+                Text(label).font(.system(size: 13)).lineLimit(2).minimumScaleFactor(0.7).foregroundStyle(.white.opacity(0.85))
                 Image(systemName: "play").font(.system(size: 13, weight: .semibold)).foregroundStyle(section.map { M.part($0.name) } ?? .clear)
             }
             .padding(.horizontal, 10).padding(.vertical, 8)
@@ -433,7 +446,7 @@ struct MRing: View {
                 Circle().trim(from: 0, to: 0.02).stroke(Color.white, style: StrokeStyle(lineWidth: 5, lineCap: .round)).rotationEffect(.degrees(a - 90))
                 VStack(spacing: 2) {
                     if d.loaded {
-                        Text(i.map { M.nice(d.sections[$0].name) } ?? d.name).font(.system(size: 18, weight: .medium)).foregroundStyle(c)
+                        Text(i.map { d.sectionLabel($0) } ?? d.name).font(.system(size: 18, weight: .medium)).foregroundStyle(c)
                         Text(d.beatsToNext(d.time).map { "- \($0)" } ?? "").font(.system(size: 17).monospacedDigit())
                     } else {
                         Image(systemName: "folder").font(.system(size: 22)).foregroundStyle(M.dim)

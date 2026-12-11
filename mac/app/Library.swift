@@ -245,6 +245,12 @@ final class Library: ObservableObject {
         objectWillChange.send()
     }
 
+    /// sections edited by hand (right-click menu) are kept with the analysis
+    func setSections(_ u: URL, _ sec: [Section]) {
+        guard var k = known[u.path] else { return }
+        k.sections = sec; known[u.path] = k; save(); objectWillChange.send()
+    }
+
     private var saveTimer: Timer?
     private func save() {
         saveTimer?.invalidate()
