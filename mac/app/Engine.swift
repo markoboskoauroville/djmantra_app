@@ -1,0 +1,316 @@
+// Engine.swift: DJ Mantra's audio in Swift (AVAudioEngine), written new, not a port of Mixxx.
+// Per deck: player -> time/pitch (tempo, key lock) -> EQ (low shelf, mid peak, high shelf, low-pass, high-pass) -> channel mixer
+// -> the main mixer. The player is fed straight from the file (scheduleSegment), so a seek is a stop and a new schedule.
+import AVFoundation
+import Combine
+
+final class DJEngine: ObservableObject {
+    static let shared = DJEngine()
+    let engine = AVAudioEngine()
+    let decks: [Deck]
+    @Published var crossfader: Double = 0.5 { didSet { applyCrossfader() } }
+    @Published var master: Double = 0.85 { didSet { engine.mainMixerNode.outputVolume = Float(master) } }
+    @Published var status = ""
+
+    init() {
+        decks = [Deck(id: 0), Deck(id: 1)]
+        for d in decks { d.attach(to: engine) }
+        engine.mainMixerNode.outputVolume = Float(master)
+        applyCrossfader()
+        do { try engine.start() } catch { status = "Audio could not start: \(error.localizedDescription)" }
+        NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+            // the output device changed (headphones, interface): start again where we were
+            guard let self = self else { return }
+            try? self.engine.start()
+            for d in self.decks where d.playing { d.reschedule(play: true) }
+        }
+    }
+
+    /// Crossfader: both full in the middle, the far side fades out over the outer half (a mixing curve, not a cut).
+    func applyCrossfader() {
+        let x = crossfader
+        let a = x <= 0.5 ? 1.0 : cos((x - 0.5) * .pi)
+        let b = x >= 0.5 ? 1.0 : cos((0.5 - x) * .pi)
+        decks[0].xfade = a; decks[1].xfade = b
+    }
+
+    func other(_ d: Deck) -> Deck { decks[d.id == 0 ? 1 : 0] }
+
+    /// SYNC: tempo to the other deck's, then the beats in line when both play.
+    func sync(_ d: Deck) {
+        let o = other(d)
+        guard let mine = d.bpm, let theirs = o.bpm, o.loaded else { status = "Sync needs a tempo on both decks"; return }
+        var target = theirs * o.speed
+        // half or double time when that is closer (a 70 track against a 140 track)
+        for k in [0.5, 2.0] where abs(target * k - mine) < abs(target - mine) { target *= k }
+        let want = target / mine - 1
+        if abs(want) * 100 > d.range { d.range = abs(want) * 100 > 16 ? 50 : 16 }
+        d.pitch = want * 100
+        if d.playing && o.playing, let bo = o.beatOffset, let bm = d.beatOffset {
+            let lo = 60 / theirs, lm = 60 / mine
+            let po = ((o.time - bo) / lo).truncatingRemainder(dividingBy: 1)
+            let pm = ((d.time - bm) / lm).truncatingRemainder(dividingBy: 1)
+            var diff = po - pm
+            if diff > 0.5 { diff -= 1 } else if diff < -0.5 { diff += 1 }
+            d.seek(to: d.time + diff * lm)
+        }
+        d.synced = true
+    }
+}
+
+final class Deck: ObservableObject, Identifiable {
+    let id: Int
+    let player = AVAudioPlayerNode()
+    let tp = AVAudioUnitTimePitch()
+    let eq = AVAudioUnitEQ(numberOfBands: 5)
+    let strip = AVAudioMixerNode()
+
+    @Published var loaded = false
+    @Published var title = "Load a track"
+    @Published var artist = ""
+    @Published var url: URL?
+    @Published var duration: Double = 0
+    @Published var playing = false
+    @Published var cue: Double = 0
+    @Published var bpm: Double?
+    @Published var beatOffset: Double?
+    @Published var analysing = false
+    @Published var wave: Wave?
+    @Published var sections: [Section] = []
+    @Published var synced = false
+    @Published var keyLock = true { didSet { applyRate() } }
+    @Published var range: Double = 8 { didSet { applyRate() } }
+    /// pitch fader in percent (+ = faster)
+    @Published var pitch: Double = 0 { didSet { applyRate() } }
+    @Published var volume: Double = 0.85 { didSet { applyGain() } }
+    @Published var low: Double = 0.5 { didSet { applyEQ() } }
+    @Published var mid: Double = 0.5 { didSet { applyEQ() } }
+    @Published var high: Double = 0.5 { didSet { applyEQ() } }
+    @Published var filter: Double = 0.5 { didSet { applyFilter() } }
+    var xfade: Double = 1 { didSet { applyGain() } }
+    var bend: Double = 0 { didSet { applyRate() } }
+
+    private var file: AVAudioFile?
+    private var startFrame: AVAudioFramePosition = 0
+    private var pausedFrame: AVAudioFramePosition = 0
+    private var generation = 0
+    private var sr: Double = 44100
+    private var frames: AVAudioFramePosition = 0
+    private var bendDecay: Timer?
+
+    init(id: Int) { self.id = id }
+    var name: String { id == 0 ? "A" : "B" }
+    var speed: Double { 1 + pitch / 100 }
+
+    func attach(to e: AVAudioEngine) {
+        for n in [player, tp, eq, strip] as [AVAudioNode] { e.attach(n) }
+        let b = eq.bands
+        b[0].filterType = .lowShelf; b[0].frequency = 120
+        b[1].filterType = .parametric; b[1].frequency = 1000; b[1].bandwidth = 1.5
+        b[2].filterType = .highShelf; b[2].frequency = 6000
+        b[3].filterType = .lowPass; b[3].frequency = 20000; b[3].bypass = true
+        b[4].filterType = .highPass; b[4].frequency = 20; b[4].bypass = true
+        for x in b.prefix(3) { x.bypass = false; x.gain = 0 }
+        let fmt = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 2)
+        e.connect(player, to: tp, format: fmt)
+        e.connect(tp, to: eq, format: fmt)
+        e.connect(eq, to: strip, format: fmt)
+        e.connect(strip, to: e.mainMixerNode, format: nil)
+        applyGain(); applyRate()
+    }
+
+    // MARK: time
+
+    /// the play position in seconds of the track
+    var time: Double {
+        guard loaded else { return 0 }
+        if playing, let nt = player.lastRenderTime, nt.isSampleTimeValid, let pt = player.playerTime(forNodeTime: nt) {
+            return Double(startFrame + pt.sampleTime) / sr
+        }
+        return Double(pausedFrame) / sr
+    }
+
+    // MARK: load
+
+    func load(_ u: URL, title t: String? = nil, artist a: String? = nil) {
+        stop(keep: false)
+        do {
+            let f = try AVAudioFile(forReading: u)
+            file = f; sr = f.processingFormat.sampleRate; frames = f.length
+            let eng = DJEngine.shared.engine
+            // the chain carries the file's own format; the main mixer converts to the output device
+            let ff = f.processingFormat
+            for n in [player, tp, eq] as [AVAudioNode] { eng.disconnectNodeOutput(n) }
+            eng.connect(player, to: tp, format: ff); eng.connect(tp, to: eq, format: ff); eng.connect(eq, to: strip, format: ff)
+            url = u; duration = Double(frames) / sr; startFrame = 0; pausedFrame = 0; cue = 0
+            title = t ?? u.deletingPathExtension().lastPathComponent; artist = a ?? ""
+            loaded = true; synced = false; pitch = 0; wave = nil; sections = []
+            let known = Library.shared.analysis(u)
+            bpm = known?.bpm; beatOffset = known?.offset; sections = known?.sections ?? []
+            analysing = true
+            DispatchQueue.global(qos: .userInitiated).async {
+                let r = Analysis.run(u, known: known.map { ($0.bpm, $0.offset) })
+                DispatchQueue.main.async {
+                    guard self.url == u else { return }
+                    self.analysing = false
+                    guard let r = r else { return }
+                    self.wave = r.wave
+                    self.bpm = r.bpm; self.beatOffset = r.offset; self.sections = r.sections
+                    Library.shared.remember(u, r)
+                    if self.cue == 0, let o = self.beatOffset { self.cue = max(0, o.truncatingRemainder(dividingBy: 60 / (self.bpm ?? 120))) }
+                }
+            }
+        } catch {
+            DJEngine.shared.status = "Could not open \(u.lastPathComponent): \(error.localizedDescription)"
+        }
+    }
+
+    // MARK: transport
+
+    func reschedule(play: Bool) {
+        guard let f = file else { return }
+        generation += 1
+        let g = generation
+        player.stop()
+        let from = max(0, min(pausedFrame, frames))
+        startFrame = from
+        let n = AVAudioFrameCount(max(0, frames - from))
+        if n > 0 {
+            player.scheduleSegment(f, startingFrame: from, frameCount: n, at: nil, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+                DispatchQueue.main.async {
+                    guard let self = self, self.generation == g, self.playing else { return }
+                    self.playing = false; self.pausedFrame = self.frames; DJEngine.shared.objectWillChange.send()
+                }
+            }
+        }
+        if play {
+            if !DJEngine.shared.engine.isRunning { try? DJEngine.shared.engine.start() }
+            player.play()
+        }
+    }
+
+    func play() {
+        guard loaded, !playing else { return }
+        if pausedFrame >= frames { pausedFrame = 0 }
+        playing = true
+        reschedule(play: true)
+    }
+
+    func pause() {
+        guard playing else { return }
+        pausedFrame = AVAudioFramePosition(time * sr)
+        playing = false
+        generation += 1
+        player.stop()
+    }
+
+    func togglePlay() { playing ? pause() : play() }
+
+    func stop(keep: Bool) {
+        generation += 1
+        player.stop(); playing = false
+        if !keep { pausedFrame = 0 }
+    }
+
+    func seek(to t: Double) {
+        guard loaded else { return }
+        pausedFrame = AVAudioFramePosition(max(0, min(duration, t)) * sr)
+        if playing { reschedule(play: true) }
+        objectWillChange.send()
+    }
+
+    /// CUE, the CDJ way: stopped = set the cue here (snapped to the beat when a grid exists); playing = back to the cue and stop.
+    func cuePress() {
+        guard loaded else { return }
+        if playing { pause(); seek(to: cue) }
+        else {
+            let t = time
+            if abs(t - cue) < 0.005 { return }
+            cue = snap(t)
+            seek(to: cue)
+        }
+    }
+
+    func snap(_ t: Double) -> Double {
+        guard let b = bpm, let o = beatOffset else { return t }
+        let l = 60 / b
+        let n = ((t - o) / l).rounded()
+        let s = o + n * l
+        return abs(s - t) < 0.06 ? max(0, s) : t
+    }
+
+    /// the jog ring: a short push or pull of the tempo that fades back by itself
+    func nudge(_ ticks: Int) {
+        bend = max(-0.12, min(0.12, bend + Double(ticks) * 0.004))
+        bendDecay?.invalidate()
+        bendDecay = Timer.scheduledTimer(withTimeInterval: 0.03, repeats: true) { [weak self] t in
+            guard let self = self else { t.invalidate(); return }
+            self.bend *= 0.8
+            if abs(self.bend) < 0.0005 { self.bend = 0; t.invalidate() }
+        }
+    }
+
+    /// the top of the wheel while touched: move through the track (a step per tick)
+    func scrub(_ ticks: Int, fast: Bool = false) {
+        seek(to: time + Double(ticks) * (fast ? 0.25 : 0.012))
+    }
+
+    // MARK: SECTIONS
+
+    /// the part playing now (index into sections)
+    func sectionIndex(_ t: Double) -> Int? {
+        guard !sections.isEmpty else { return nil }
+        return sections.lastIndex { $0.start <= t + 0.01 } ?? 0
+    }
+
+    /// bars from t to the next part (nil when it is the last)
+    func barsToNext(_ t: Double) -> Int? {
+        guard let i = sectionIndex(t), i + 1 < sections.count, let b = bpm else { return nil }
+        return Int(((sections[i + 1].start - t) / (240 / b)).rounded(.up))
+    }
+
+    /// the start of this part, or of the one before when we are in the first two beats of this one (DJ Mantra's section_jump_prev)
+    func previousSection() {
+        guard let i = sectionIndex(time) else { return }
+        let l = bpm.map { 60 / $0 } ?? 0.5
+        let j = time - sections[i].start < 2 * l ? max(0, i - 1) : i
+        seek(to: sections[j].start)
+    }
+    func nextSection() {
+        guard let i = sectionIndex(time), i + 1 < sections.count else { return }
+        seek(to: sections[i + 1].start)
+    }
+
+    // MARK: sound
+
+    func applyRate() {
+        let r = max(0.25, min(4, speed + bend))
+        tp.rate = Float(r)
+        tp.pitch = keyLock ? 0 : Float(1200 * log2(r))
+    }
+
+    func applyGain() { strip.outputVolume = Float(volume * xfade) }
+
+    /// knob 0...1, middle = flat; left of the middle cuts down to a kill (-40 dB), right boosts up to +6 dB
+    static func db(_ v: Double) -> Float {
+        if v >= 0.5 { return Float((v - 0.5) * 12) }
+        let k = (0.5 - v) / 0.5
+        return Float(-40 * pow(k, 1.6))
+    }
+
+    func applyEQ() {
+        eq.bands[0].gain = Deck.db(low); eq.bands[1].gain = Deck.db(mid); eq.bands[2].gain = Deck.db(high)
+    }
+
+    /// one knob filter: left = low-pass closing, right = high-pass opening, the middle does nothing
+    func applyFilter() {
+        let lp = eq.bands[3], hp = eq.bands[4]
+        if filter < 0.47 {
+            let k = (0.47 - filter) / 0.47
+            lp.bypass = false; lp.frequency = Float(20000 * pow(150.0 / 20000.0, k)); hp.bypass = true
+        } else if filter > 0.53 {
+            let k = (filter - 0.53) / 0.47
+            hp.bypass = false; hp.frequency = Float(20 * pow(6000.0 / 20.0, k)); lp.bypass = true
+        } else { lp.bypass = true; hp.bypass = true }
+    }
+}

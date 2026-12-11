@@ -32,7 +32,7 @@ const QString kMainQmlFileName = QStringLiteral("qml/main.qml");
 const QString kDJMantraQmlFileName = QStringLiteral("qml/djmantra/Main.qml");
 
 QString mainQmlFileName() {
-#if defined(Q_OS_ANDROID) || defined(Q_OS_MACOS)
+#if defined(Q_OS_ANDROID)
     return kDJMantraQmlFileName;
 #else
     return qEnvironmentVariableIsSet("DJMANTRA_QUICK") ? kDJMantraQmlFileName : kMainQmlFileName;

@@ -1,0 +1,31 @@
+# DJ Mantra for Mac (Swift, mac/), compiled only here (MANTRA_MANIFEST workflows/mac-swift.yml). DJ Mantra is one app in one
+# repository (Marko, 11.12.2026): the Android releases are vN and own releases/latest; the Mac releases are mac-vN, not Latest.
+name: mac
+on:
+  push:
+    branches: [main]
+    paths: ["mac/**", ".github/workflows/mac.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+env:
+  APP: "DJ Mantra"
+jobs:
+  build:
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: mac
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: SIGN=- NO_INSTALL=1 ./build.sh
+      - name: Pack
+        run: cd build && ditto -c -k --keepParent "$APP.app" app.zip
+      - name: Release mac-vN
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(sed -n 's/^let VERSION = \([0-9]*\)/\1/p' app/App.swift)
+          if gh release view "mac-v$V" >/dev/null 2>&1; then gh release upload "mac-v$V" build/app.zip --clobber
+          else gh release create "mac-v$V" build/app.zip --target "$GITHUB_SHA" --latest=false --title "DJ Mantra for Mac v$V" --notes "$(git log -1 --format=%s)"; fi

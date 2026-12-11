@@ -1,0 +1,269 @@
+// Library.swift: the music library, after djay Pro 6's (Marko, 11.12.2026: "research features of djay app 6 file browser and file
+// selector and build these features here"): a sidebar of sources (the Collection = the music folder and everything below it,
+// Folders = any folder of any disk browsed like Finder, Pinned = bookmarked folders one click away, History = what was loaded,
+// Match = tracks whose tempo fits the deck that plays), a waveform preview with the SECTIONS colours in every row, sorting by
+// any column, a BPM filter, "Analyse all". Loading: click = A, the next click = B (switchable to djay's double click = the
+// free deck), drag a row onto a deck, the deck's turntable opens a file picker for any file on the disk.
+import AVFoundation
+import AppKit
+
+struct Track: Identifiable, Hashable {
+    let id: URL
+    var url: URL { id }
+    var title: String
+    var artist: String
+    var duration: Double
+    var bpm: Double = 0
+}
+
+struct Known: Codable { var bpm: Double; var offset: Double; var sections: [Section]; var preview: [UInt8] }
+
+enum Source: Hashable { case collection, folder, pinned(String), history, match }
+
+enum LoadMode: String, CaseIterable { case alternate = "Click: A, then B", free = "Double click: free deck" }
+
+final class Library: ObservableObject {
+    static let shared = Library()
+    static let exts: Set<String> = ["mp3", "wav", "aif", "aiff", "m4a", "aac", "flac", "caf", "alac", "mp4"]
+    @Published var folder: URL?
+    @Published var collection: [Track] = []
+    @Published var browsed: [Track] = []
+    @Published var subfolders: [URL] = []
+    @Published var browsePath: URL
+    @Published var source: Source = .collection
+    @Published var search = ""
+    @Published var bpmMin = ""
+    @Published var bpmMax = ""
+    @Published var selected: URL?
+    @Published var scanning = false
+    @Published var analysing = ""
+    @Published var sort: [KeyPathComparator<Track>] = []
+    @Published var pins: [String] = UserDefaults.standard.stringArray(forKey: "pins") ?? []
+    @Published var history: [URL] = (UserDefaults.standard.stringArray(forKey: "history") ?? []).map { URL(fileURLWithPath: $0) }
+    @Published var loadMode = LoadMode(rawValue: UserDefaults.standard.string(forKey: "loadMode") ?? "") ?? .alternate {
+        didSet { UserDefaults.standard.set(loadMode.rawValue, forKey: "loadMode") }
+    }
+    /// the deck the next click loads (alternate mode)
+    @Published var nextDeck = 0
+    /// the selection was moved by the BROWSE knob (not a click): it does not load
+    var byKnob = false
+    private var known: [String: Known] = [:]
+    private var meta: [URL: (String, String, Double)] = [:]
+    private let store: URL
+    private var stopBatch = false
+
+    init() {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("DJ Mantra")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        store = dir.appendingPathComponent("analysis-v2.json")
+        if let d = try? Data(contentsOf: store), let j = try? JSONDecoder().decode([String: Known].self, from: d) { known = j }
+        let music = FileManager.default.urls(for: .musicDirectory, in: .userDomainMask).first ?? URL(fileURLWithPath: NSHomeDirectory())
+        folder = UserDefaults.standard.string(forKey: "folder").map { URL(fileURLWithPath: $0) } ?? music
+        browsePath = folder ?? music
+        scan()
+        browse(browsePath)
+    }
+
+    // MARK: what the list shows
+
+    func track(_ u: URL) -> Track {
+        let m = meta[u]
+        return Track(id: u, title: m?.0 ?? u.deletingPathExtension().lastPathComponent, artist: m?.1 ?? "", duration: m?.2 ?? 0, bpm: known[u.path]?.bpm ?? 0)
+    }
+
+    var base: [Track] {
+        switch source {
+        case .collection: return collection
+        case .folder: return browsed
+        case .pinned(let p): return collection.filter { $0.url.path.hasPrefix(p) }
+        case .history: return history.map { track($0) }
+        case .match:
+            guard let d = DJEngine.shared.decks.first(where: { $0.playing }) ?? DJEngine.shared.decks.first(where: { $0.loaded }),
+                  let b = d.bpm else { return [] }
+            let target = b * d.speed
+            return collection.filter { t in
+                guard t.bpm > 0, t.url != d.url else { return false }
+                return [0.5, 1, 2].contains { abs(t.bpm * $0 - target) / target <= 0.06 }
+            }.sorted { abs($0.bpm - target) < abs($1.bpm - target) }
+        }
+    }
+
+    var shown: [Track] {
+        var list = base.map { var t = $0; t.bpm = known[t.url.path]?.bpm ?? 0; return t }
+        let q = search.trimmingCharacters(in: .whitespaces).lowercased()
+        if !q.isEmpty { list = list.filter { ($0.title + " " + $0.artist + " " + $0.url.lastPathComponent).lowercased().contains(q) } }
+        if let lo = Double(bpmMin) { list = list.filter { $0.bpm >= lo } }
+        if let hi = Double(bpmMax) { list = list.filter { $0.bpm > 0 && $0.bpm <= hi } }
+        if !sort.isEmpty { list.sort(using: sort) }
+        return list
+    }
+
+    // MARK: folders
+
+    func choose() {
+        let p = NSOpenPanel(); p.canChooseDirectories = true; p.canChooseFiles = false; p.prompt = "Use this folder"
+        p.message = "Choose the folder with your music (the Collection)"
+        if p.runModal() == .OK, let u = p.url { folder = u; UserDefaults.standard.set(u.path, forKey: "folder"); scan() }
+    }
+
+    func scan() {
+        guard let root = folder else { return }
+        scanning = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            let urls = Library.audio(in: root, deep: true)
+            DispatchQueue.main.async {
+                self.collection = urls.map { self.track($0) }
+                self.scanning = false
+                self.fillTags(urls)
+            }
+        }
+    }
+
+    static func audio(in root: URL, deep: Bool) -> [URL] {
+        var out: [URL] = []
+        if deep {
+            if let en = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles, .skipsPackageDescendants]) {
+                for case let u as URL in en where exts.contains(u.pathExtension.lowercased()) { out.append(u); if out.count >= 30000 { break } }
+            }
+        } else {
+            out = ((try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? [])
+                .filter { exts.contains($0.pathExtension.lowercased()) }
+        }
+        return out.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+    }
+
+    /// Folders: one folder at a time, its subfolders to step into, its audio files in the list (Finder-like)
+    func browse(_ u: URL) {
+        browsePath = u
+        let items = (try? FileManager.default.contentsOfDirectory(at: u, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? []
+        subfolders = items.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true && $0.pathExtension.isEmpty }
+            .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        let files = Library.audio(in: u, deep: false)
+        browsed = files.map { track($0) }
+        fillTags(files)
+    }
+
+    var places: [(String, URL)] {
+        let fm = FileManager.default
+        var p: [(String, URL)] = [("Home", fm.homeDirectoryForCurrentUser)]
+        for (n, d) in [("Music", FileManager.SearchPathDirectory.musicDirectory), ("Downloads", .downloadsDirectory), ("Desktop", .desktopDirectory)] {
+            if let u = fm.urls(for: d, in: .userDomainMask).first { p.append((n, u)) }
+        }
+        for v in (try? fm.contentsOfDirectory(at: URL(fileURLWithPath: "/Volumes"), includingPropertiesForKeys: nil)) ?? [] where v.lastPathComponent != "Macintosh HD" {
+            p.append((v.lastPathComponent, v))
+        }
+        return p
+    }
+
+    func pin(_ path: String) {
+        if pins.contains(path) { pins.removeAll { $0 == path } } else { pins.append(path) }
+        UserDefaults.standard.set(pins, forKey: "pins")
+    }
+
+    func played(_ u: URL) {
+        history.removeAll { $0 == u }; history.insert(u, at: 0)
+        if history.count > 500 { history.removeLast(history.count - 500) }
+        UserDefaults.standard.set(history.map { $0.path }, forKey: "history")
+    }
+
+    /// titles and artists from the tags, in the background
+    func fillTags(_ urls: [URL]) {
+        let todo = urls.filter { meta[$0] == nil }
+        guard !todo.isEmpty else { return }
+        Task.detached(priority: .utility) {
+            var batch: [(URL, (String, String, Double))] = []
+            for u in todo {
+                let a = AVURLAsset(url: u)
+                var title = u.deletingPathExtension().lastPathComponent, artist = ""
+                if let md = try? await a.load(.commonMetadata) {
+                    for item in md {
+                        if item.commonKey == .commonKeyTitle, let s = try? await item.load(.stringValue), !s.isEmpty { title = s }
+                        if item.commonKey == .commonKeyArtist, let s = try? await item.load(.stringValue) { artist = s }
+                    }
+                }
+                let dur = (try? await a.load(.duration)).map { CMTimeGetSeconds($0) } ?? 0
+                batch.append((u, (title, artist, dur.isFinite ? dur : 0)))
+                if batch.count >= 200 || u == todo.last {
+                    let done = batch; batch = []
+                    await MainActor.run {
+                        for (u, m) in done { self.meta[u] = m }
+                        self.collection = self.collection.map { self.track($0.url) }
+                        self.browsed = self.browsed.map { self.track($0.url) }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: analysis cache
+
+    func analysis(_ u: URL) -> Known? { known[u.path] }
+    func bpm(_ u: URL) -> Double? { known[u.path]?.bpm }
+
+    func remember(_ u: URL, _ r: AnalysisResult) {
+        guard let b = r.bpm else { return }
+        var prev: [UInt8] = []
+        let n = 160, c = r.wave.count
+        if c > 0 { for k in 0..<n { let a = k * c / n, e = max(a + 1, (k + 1) * c / n); var m: UInt8 = 0; for i in a..<min(e, c) { m = max(m, r.wave.low[i], r.wave.mid[i], r.wave.high[i]) }; prev.append(m) } }
+        known[u.path] = Known(bpm: b, offset: r.offset ?? 0, sections: r.sections, preview: prev)
+        save()
+        objectWillChange.send()
+    }
+
+    private var saveTimer: Timer?
+    private func save() {
+        saveTimer?.invalidate()
+        saveTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: false) { [weak self] _ in
+            guard let self = self, let d = try? JSONEncoder().encode(self.known) else { return }
+            try? d.write(to: self.store)
+        }
+    }
+
+    /// tempo and SECTIONS for every track of the list shown, one at a time in the background
+    func analyseAll() {
+        if !analysing.isEmpty { stopBatch = true; return }
+        let todo = shown.map { $0.url }.filter { known[$0.path] == nil }
+        guard !todo.isEmpty else { analysing = ""; return }
+        stopBatch = false
+        analysing = "0 / \(todo.count)"
+        DispatchQueue.global(qos: .utility).async {
+            for (i, u) in todo.enumerated() {
+                if self.stopBatch { break }
+                if let r = Analysis.run(u) { DispatchQueue.main.async { self.remember(u, r) } }
+                DispatchQueue.main.async { self.analysing = "\(i + 1) / \(todo.count)" }
+            }
+            DispatchQueue.main.async { self.analysing = "" }
+        }
+    }
+
+    // MARK: loading
+
+    func load(_ u: URL, deck: Int) {
+        let t = track(u)
+        DJEngine.shared.decks[deck].load(u, title: t.title, artist: t.artist)
+        played(u)
+    }
+
+    /// a click on a row (alternate mode): A, then B, then A ...
+    func clicked(_ u: URL) {
+        guard loadMode == .alternate else { return }
+        load(u, deck: nextDeck)
+        nextDeck = 1 - nextDeck
+    }
+
+    /// a double click (free mode) or the controller's BROWSE press: the deck that is not playing, A first
+    func loadToFree(_ u: URL) {
+        let d = DJEngine.shared.decks
+        let i = !d[0].playing ? 0 : (!d[1].playing ? 1 : -1)
+        if i >= 0 { load(u, deck: i) }
+    }
+
+    func move(_ steps: Int) {
+        let list = shown; guard !list.isEmpty else { return }
+        let i = selected.flatMap { s in list.firstIndex { $0.id == s } } ?? -1
+        byKnob = true
+        selected = list[max(0, min(list.count - 1, i + steps))].id
+    }
+
+    func loadSelected() { if let s = selected { loadToFree(s) } }
+}
