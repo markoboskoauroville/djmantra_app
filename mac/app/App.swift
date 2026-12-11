@@ -42,6 +42,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSApp.activate(ignoringOtherApps: true)
         enforceOneTitle()
         keys()
+        // test start (side-by-side with the djay 6 reference): DJ Mantra --loadA <file> --loadB <file>
+        let args = CommandLine.arguments
+        for (flag, deck) in [("--loadA", 0), ("--loadB", 1)] {
+            if let k = args.firstIndex(of: flag), k + 1 < args.count { Library.shared.load(URL(fileURLWithPath: args[k + 1]), deck: deck) }
+        }
         Updater.checkAtStart()
     }
 

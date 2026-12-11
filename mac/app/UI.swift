@@ -180,7 +180,7 @@ struct ScrollWave: View {
                         x += 2
                     }
                 } else {
-                    ctx.draw(Text(d.loaded ? (d.analysing ? "Reading the track…" : "") : "Deck \(d.name): drop a track here, or click its turntable").font(.caption).foregroundColor(th.dim), at: CGPoint(x: mid, y: cy))
+                    ctx.draw(Text(d.loaded ? (d.analysing ? "Reading the track…" : "") : "Deck \(d.name)").font(.caption).foregroundColor(th.dim), at: CGPoint(x: mid, y: cy))
                 }
                 if let bpm = d.bpm, let off = d.beatOffset {
                     let l = 60 / bpm

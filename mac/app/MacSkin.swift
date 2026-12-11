@@ -7,7 +7,7 @@ import SwiftUI
 import AppKit
 
 enum M {
-    static let bg = Color(hex: 0x0D0E10), panel = Color(hex: 0x16171A), tile = Color(hex: 0x1D1E22), raised = Color(hex: 0x26272C)
+    static let bg = Color(hex: 0x111214), panel = Color(hex: 0x1A1B1E), tile = Color(hex: 0x222327), raised = Color(hex: 0x2C2D32), deck = Color(hex: 0x161719)
     static let line = Color.white.opacity(0.07), text = Color.white, dim = Color.white.opacity(0.55), faint = Color.white.opacity(0.3)
     static let play = Color(hex: 0x3BD16F), select = Color(hex: 0x2F7BF5)
     /// part colours as djay draws them: intro / outro blue, verse green, chorus pink-red
@@ -45,6 +45,7 @@ struct MacSkinView: View {
                     }
                     .frame(height: 232)
                 }
+                .fixedSize(horizontal: false, vertical: true)
                 PhraseMeter().frame(width: 420).padding(.top, 4)
             }
             MTransport().frame(height: 66)
@@ -92,6 +93,7 @@ struct MToolbar: View {
 struct ArtView: View {
     let url: URL?
     var size: CGFloat = 40
+    var wide: CGFloat? = nil
     @State private var img: NSImage?
     var body: some View {
         ZStack {
@@ -99,7 +101,7 @@ struct ArtView: View {
             if let i = img { Image(nsImage: i).resizable().aspectRatio(contentMode: .fill) }
             else { Image(systemName: "music.note").font(.system(size: size * 0.35)).foregroundStyle(M.faint) }
         }
-        .frame(width: size, height: size).clipShape(RoundedRectangle(cornerRadius: 3))
+        .frame(width: wide ?? size, height: size).clipShape(RoundedRectangle(cornerRadius: 3))
         .task(id: url) { img = nil; if let u = url { Library.shared.artwork(u) { img = $0 } } }
     }
 }
@@ -130,7 +132,7 @@ struct MDeckTop: View {
             .padding(.horizontal, 12).padding(.top, 8)
             MOverview(d: d).frame(height: 46).padding(.horizontal, 10)
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity).frame(height: 104, alignment: .top)
         .modifier(DeckDrop(deck: d.id))
     }
 }
@@ -283,6 +285,7 @@ struct MDeckBody: View {
             if d.id == 0 { MSyncColumn(d: d); MPads(d: d) } else { MPads(d: d); MSyncColumn(d: d) }
         }
         .frame(maxWidth: .infinity)
+        .background(M.deck)
         .modifier(DeckDrop(deck: d.id))
     }
 }
@@ -384,9 +387,9 @@ struct MPad: View {
             }
             .padding(.horizontal, 10).padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: 74, alignment: .topLeading)
-            .background(Rectangle().fill(current ? M.raised : M.tile))
+            .background(Rectangle().fill(current ? M.raised : (section == nil ? M.tile.opacity(0.7) : M.tile)))
             .overlay(Rectangle().stroke(current ? (section.map { M.part($0.name) } ?? .clear) : .clear, lineWidth: 1.5))
-        }.buttonStyle(.plain).disabled(section == nil)
+        }.buttonStyle(.plain).disabled(section == nil).padding(1)
     }
 }
 
@@ -578,7 +581,7 @@ struct MSourceIcons: View {
     func icon(_ n: String, _ s: Source, _ h: String) -> some View {
         Button { lib.source = s } label: {
             Image(systemName: n).frame(width: 36, height: 32)
-                .background(RoundedRectangle(cornerRadius: 6).fill(lib.source == s ? M.raised : .clear))
+                .background(RoundedRectangle(cornerRadius: 8).fill(lib.source == s ? Color(hex: 0x3A3B40) : .clear))
                 .foregroundStyle(lib.source == s ? .white : M.dim)
         }.buttonStyle(.plain).help(h)
     }
@@ -589,7 +592,7 @@ struct MPlaylists: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("Playlists").font(.system(size: 17, weight: .medium))
+                Text("Playlists").font(.system(size: 19, weight: .medium))
                 Spacer()
                 Button { lib.pin(lib.browsePath.path) } label: { Image(systemName: "plus") }.help("Pin the open folder")
             }
@@ -622,7 +625,7 @@ struct MPlaylists: View {
     }
     func line(_ icon: String, _ t: String, on: Bool) -> some View {
         HStack(spacing: 8) { Image(systemName: icon).frame(width: 16); Text(t).lineLimit(1); Spacer() }
-            .font(.system(size: 13)).padding(.horizontal, 8).frame(height: 30)
+            .font(.system(size: 14)).padding(.horizontal, 8).frame(height: 32)
             .background(RoundedRectangle(cornerRadius: 5).fill(on ? M.select : .clear))
             .contentShape(Rectangle())
     }
@@ -666,7 +669,7 @@ struct MTrackTable: View {
             }
             .padding(.horizontal, 12).frame(height: 36)
             Table(of: Track.self, selection: $lib.selected, sortOrder: $lib.sort) {
-                TableColumn("") { t in ArtView(url: t.url, size: 30) }.width(36)
+                TableColumn("") { t in ArtView(url: t.url, size: 34, wide: 84) }.width(88)
                 TableColumn("Title", value: \.title) { t in Text(t.title).lineLimit(1) }
                 TableColumn("Artist", value: \.artist) { t in Text(t.artist).lineLimit(1) }
                 TableColumn("Genre", value: \.genre) { t in Text(t.genre).lineLimit(1) }.width(min: 60, ideal: 110)
@@ -692,7 +695,7 @@ struct MTrackTable: View {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { if lib.selected == u { lib.selected = nil } }
             }
             .scrollContentBackground(.hidden)
-            .environment(\.defaultMinListRowHeight, 34)
+            .environment(\.defaultMinListRowHeight, 40)
         }
     }
 }
