@@ -35,7 +35,7 @@ struct MacSkinView: View {
                 VStack(spacing: 0) {
                     HStack(spacing: 0) {
                         MDeckTop(d: e.decks[0])
-                        Color.clear.frame(width: 430)
+                        PhraseMeter().frame(width: 560, height: 100).padding(.vertical, 2)
                         MDeckTop(d: e.decks[1])
                     }
                     HStack(spacing: 0) {
@@ -46,7 +46,6 @@ struct MacSkinView: View {
                     .frame(height: 232)
                 }
                 .fixedSize(horizontal: false, vertical: true)
-                PhraseMeter().frame(width: 420).padding(.top, 4)
             }
             MTransport().frame(height: 66)
             Rectangle().fill(M.line).frame(height: 1)
@@ -200,26 +199,20 @@ struct MOverview: View {
 struct PhraseMeter: View {
     @ObservedObject var e = DJEngine.shared
     var body: some View {
-        VStack(spacing: 0) {
-            VStack(spacing: 4) {
+        HStack(spacing: 0) {
+            PhraseHalf(d: e.decks[0])
+            VStack(spacing: 3) {
                 PhraseRuler(d: e.decks[0], up: false)
                 PhraseRuler(d: e.decks[1], up: true)
             }
             .overlay(Rectangle().fill(Color.white.opacity(0.9)).frame(width: 2))
-            .frame(height: 86)
-            .padding(.horizontal, 12).padding(.top, 8)
-            HStack(spacing: 0) {
-                PhraseHalf(d: e.decks[0])
-                Rectangle().fill(M.line).frame(width: 1, height: 90)
-                PhraseHalf(d: e.decks[1])
-            }
-            .padding(.bottom, 10)
+            .frame(width: 230)
+            .padding(.vertical, 8)
+            PhraseHalf(d: e.decks[1])
         }
-        .background(RoundedRectangle(cornerRadius: 18).fill(Color(hex: 0x121316)))
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.white.opacity(0.12), lineWidth: 1))
-        .shadow(color: .black.opacity(0.6), radius: 18, y: 6)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color(hex: 0x0E0F11)))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.1), lineWidth: 1))
     }
-
 }
 
 /// one deck's ruler of the Phrase Meter: it watches its own deck, so it draws as soon as a track is loaded
@@ -268,16 +261,18 @@ struct PhraseHalf: View {
         TimelineView(.periodic(from: .now, by: 0.1)) { _ in
             let i = d.sectionIndex(d.time)
             let name = i.map { d.sections[$0].name }
-            VStack(spacing: 2) {
-                Text(d.beatsToNext(d.time).map { "- \($0)" } ?? "–").font(.system(size: 34, weight: .medium).monospacedDigit())
-                Text(name.map(M.nice) ?? (d.analysing ? "SECTIONS…" : " ")).font(.system(size: 26, weight: .medium))
-                    .foregroundStyle(name.map(M.part) ?? M.dim)
-                HStack(spacing: 10) {
-                    Button { d.previousSection() } label: { Image(systemName: "chevron.left").font(.system(size: 18, weight: .bold)) }
-                    Text("PHRASE").font(.system(size: 20, weight: .semibold)).foregroundStyle(M.dim)
-                        .padding(.horizontal, 14).padding(.vertical, 3)
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.2), lineWidth: 1.5))
-                    Button { d.nextSection() } label: { Image(systemName: "chevron.right").font(.system(size: 18, weight: .bold)) }
+            VStack(spacing: 1) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(d.beatsToNext(d.time).map { "- \($0)" } ?? "–").font(.system(size: 22, weight: .medium).monospacedDigit())
+                }
+                Text(name.map(M.nice) ?? (d.analysing ? "SECTIONS…" : " ")).font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(name.map(M.part) ?? M.dim).lineLimit(1)
+                HStack(spacing: 6) {
+                    Button { d.previousSection() } label: { Image(systemName: "chevron.left").font(.system(size: 12, weight: .bold)) }
+                    Text("PHRASE").font(.system(size: 11, weight: .semibold)).foregroundStyle(M.dim)
+                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color.white.opacity(0.2), lineWidth: 1))
+                    Button { d.nextSection() } label: { Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)) }
                 }
                 .buttonStyle(.plain).foregroundStyle(M.dim)
             }
@@ -657,10 +652,22 @@ struct MTrackTable: View {
         let mins = Int(list.reduce(0) { $0 + $1.duration } / 60)
         VStack(spacing: 0) {
             HStack(spacing: 10) {
+                if lib.source == .folder {
+                    Button { lib.analyseAll() } label: {
+                        Label(lib.analysing.isEmpty ? "Analyse" : "Stop", systemImage: lib.analysing.isEmpty ? "waveform.badge.magnifyingglass" : "stop.fill")
+                            .font(.system(size: 12, weight: .semibold)).padding(.horizontal, 10).frame(height: 24)
+                            .background(RoundedRectangle(cornerRadius: 5).fill(lib.analysing.isEmpty ? M.select : M.raised))
+                    }.buttonStyle(.plain).help("Tempo and SECTIONS for every track in this folder, one after the other")
+                    Toggle("auto", isOn: $lib.autoAnalyse).toggleStyle(.checkbox).font(.system(size: 11))
+                        .help("Analyse a folder by itself when it is opened")
+                }
                 Text(title).font(.system(size: 13, weight: .semibold))
                 Text("\(list.count) Songs  •  \(mins) min").font(.system(size: 13)).foregroundStyle(M.dim)
                 if lib.scanning { ProgressView().controlSize(.small) }
-                if !lib.analysing.isEmpty { Text("analysing \(lib.analysing)").font(.system(size: 11)).foregroundStyle(M.dim) }
+                if !lib.analysing.isEmpty {
+                    ProgressView().controlSize(.small)
+                    Text("analysing \(lib.analysing)").font(.system(size: 11)).foregroundStyle(M.dim)
+                }
                 Spacer()
                 if lib.loadMode == .alternate {
                     Text("click loads \(lib.nextDeck == 0 ? "A" : "B")").font(.system(size: 11)).foregroundStyle(M.dim)

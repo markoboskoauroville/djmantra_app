@@ -56,7 +56,6 @@ final class Library: ObservableObject {
     private var art: [URL: NSImage] = [:]
     private var artMissing: Set<URL> = []
     private let store: URL
-    private var stopBatch = false
 
     init() {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("DJ Mantra")
@@ -149,6 +148,7 @@ final class Library: ObservableObject {
         let files = Library.audio(in: u, deep: false)
         browsed = files.map { track($0) }
         fillTags(files)
+        if autoAnalyse && source == .folder { analyse(files) }
     }
 
     var places: [(String, URL)] {
@@ -255,23 +255,33 @@ final class Library: ObservableObject {
     }
 
     /// tempo and SECTIONS for every track of the list shown, one at a time in the background
+    /// tempo and SECTIONS for every track of the list, one after the other in the background; again = stop
     func analyseAll() {
-        if !analysing.isEmpty { stopBatch = true; return }
-        let todo = shown.map { $0.url }.filter { known[$0.path] == nil }
+        if !analysing.isEmpty { batch += 1; analysing = ""; return }
+        analyse(shown.map { $0.url })
+    }
+
+    /// opening a folder analyses what is in it by itself, one track after the other (Marko, 11.12.2026)
+    @Published var autoAnalyse = UserDefaults.standard.object(forKey: "autoAnalyse") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(autoAnalyse, forKey: "autoAnalyse") }
+    }
+    private var batch = 0
+
+    func analyse(_ urls: [URL]) {
+        batch += 1
+        let mine = batch
+        let todo = urls.filter { known[$0.path] == nil }
         guard !todo.isEmpty else { analysing = ""; return }
-        stopBatch = false
         analysing = "0 / \(todo.count)"
         DispatchQueue.global(qos: .utility).async {
             for (i, u) in todo.enumerated() {
-                if self.stopBatch { break }
+                if self.batch != mine { return }
                 if let r = Analysis.run(u) { DispatchQueue.main.async { self.remember(u, r) } }
-                DispatchQueue.main.async { self.analysing = "\(i + 1) / \(todo.count)" }
+                DispatchQueue.main.async { if self.batch == mine { self.analysing = "\(i + 1) / \(todo.count)" } }
             }
-            DispatchQueue.main.async { self.analysing = "" }
+            DispatchQueue.main.async { if self.batch == mine { self.analysing = "" } }
         }
     }
-
-    // MARK: loading
 
     func load(_ u: URL, deck: Int) {
         let t = track(u)
