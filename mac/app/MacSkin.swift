@@ -72,6 +72,41 @@ struct MacSkinView: View {
     }
 }
 
+struct MToolbar: View {
+    @ObservedObject var midi = Midi.shared
+    @ObservedObject var look = Look.shared
+    @ObservedObject var lib = Library.shared
+    var body: some View {
+        HStack(spacing: 18) {
+            Menu {
+                Button("Choose Music Folder…") { lib.choose() }
+                Button(lib.analysing.isEmpty ? "Analyse All (tempo and SECTIONS)" : "Stop Analysing") { lib.analyseAll() }
+                Picker("Click in the list", selection: $lib.loadMode) { ForEach(LoadMode.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
+                Divider()
+                Button("Check for Updates…") { Updater.checkAtStart(delay: 0, manual: true) }
+            } label: { Image(systemName: "line.3.horizontal").font(.system(size: 15)) }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            Text("DJ MANTRA").font(.system(size: 12, weight: .heavy)).foregroundStyle(M.dim)
+            AutoMixButton()
+            Spacer()
+            HStack(spacing: 6) {
+                Circle().fill(midi.herculesConnected ? M.play : Color.gray.opacity(0.5)).frame(width: 7, height: 7)
+                Text(midi.herculesConnected ? "Mix Ultra" : "No controller").font(.system(size: 11)).foregroundStyle(M.dim)
+            }
+            Picker("", selection: $look.kind) { ForEach(SkinKind.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
+                .pickerStyle(.segmented).frame(width: 130)
+            HStack(spacing: 5) { Image(systemName: "rectangle.split.2x1"); Text("Two Decks") }.font(.system(size: 12)).foregroundStyle(M.dim)
+        }
+        .padding(.horizontal, 14).frame(height: 38)
+        // Marko, 12.12.2026: where djay has its logo, the top middle, DJ Mantra shows the real time
+        .overlay(TimelineView(.periodic(from: .now, by: 1)) { t in
+            Text(t.date, format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))
+                .font(.system(size: 15, weight: .semibold).monospacedDigit()).foregroundStyle(.white.opacity(0.9))
+        }.allowsHitTesting(false))
+        .background(M.panel)
+    }
+}
+
 // MARK: deck top: header + overview with SECTIONS
 
 struct ArtView: View {
