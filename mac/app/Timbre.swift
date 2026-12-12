@@ -27,7 +27,8 @@ struct Timbre {
         func mel(_ f: Double) -> Double { 2595 * log10(1 + f / 700) }
         func hz(_ m: Double) -> Double { 700 * (pow(10, m / 2595) - 1) }
         let top = mel(min(8000, sr / 2)), n = Timbre.mels
-        let edges = (0...(n + 1)).map { hz(top * Double($0) / Double(n + 1)) * Double(Timbre.size) / sr }
+        var edges: [Double] = []
+        for e in 0...(n + 1) { let f: Double = hz(top * Double(e) / Double(n + 1)); edges.append(f * Double(Timbre.size) / sr) }
         var fs: [(Int, [Float])] = []
         for m in 0..<n {
             let a = edges[m], c = edges[m + 1], b = edges[m + 2]
@@ -36,14 +37,23 @@ struct Timbre {
             if to >= from {
                 for k in from...to {
                     let x = Double(k)
-                    ws.append(Float(max(0, x <= c ? (x - a) / max(1e-9, c - a) : (b - x) / max(1e-9, b - c))))
+                    let up: Double = (x - a) / max(1e-9, c - a)
+                    let down: Double = (b - x) / max(1e-9, b - c)
+                    let v: Double = x <= c ? up : down
+                    ws.append(Float(max(0.0, v)))
                 }
             }
             if ws.isEmpty { ws = [1] }
             fs.append((min(from, Timbre.half - 1), ws))
         }
         filters = fs
-        cosines = (0..<Timbre.coefs).map { c in (0..<n).map { m in Float(cos(Double.pi * Double(c) * (Double(m) + 0.5) / Double(n))) } }
+        var cs: [[Float]] = []
+        for c in 0..<Timbre.coefs {
+            var row: [Float] = []
+            for m in 0..<n { let ang: Double = Double.pi * Double(c) * (Double(m) + 0.5) / Double(n); row.append(Float(cos(ang))) }
+            cs.append(row)
+        }
+        cosines = cs
     }
 
     mutating func push(_ x: Float) {
