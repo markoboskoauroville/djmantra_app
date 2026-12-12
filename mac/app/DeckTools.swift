@@ -100,9 +100,12 @@ extension Deck {
         let wait = (o.sections[oi + 1].start - o.time) / o.speed          // seconds until the other deck's next part
         let t = time
         // the next part start of this deck that can be reached with the playhead at or after 0
-        guard let target = sections.map(\.start).first(where: { $0 - wait * speed >= 0 && $0 > t - 0.01 })
-                ?? sections.map(\.start).first(where: { $0 - wait * speed >= 0 }) else { return }
-        seek(to: target - wait * speed)
+        let lead: Double = wait * speed
+        let starts: [Double] = sections.map { (s: Section) -> Double in s.start }
+        let reachable: [Double] = starts.filter { (x: Double) -> Bool in x - lead >= 0 }
+        let ahead: Double? = reachable.first { (x: Double) -> Bool in x > t - 0.01 }
+        guard let target: Double = ahead ?? reachable.first else { return }
+        seek(to: target - lead)
     }
 
     /// djay "Match Key": the key of this deck to the other's; pressed again (already moved) = back to its own key

@@ -104,7 +104,9 @@ final class AutoMix: ObservableObject {
             if forceNext {
                 // the next bar line of the playing song
                 let bl = AutoMix.barLen(out), off = out.beatOffset ?? 0
-                endC = min(endC, off + ((t - off) / bl).rounded(.up) * bl)
+                let bars: Double = ((t - off) / bl).rounded(.up)
+                let nextBar: Double = off + bars * bl
+                endC = min(endC, nextBar)
             }
             guard readyNext, t >= endC - 0.02 else { return }
             forceNext = false

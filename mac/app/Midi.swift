@@ -109,10 +109,12 @@ final class Midi: ObservableObject {
     private var knobHw: [String: Double] = [:], knobTarget: [String: String] = [:], targetSet: [String: Double] = [:]
     @Published var ghosts: [String: Double] = [:]
     private func pickup(_ knob: String, _ target: String, current: Double, hw: Double) -> Bool {
-        var picked = knobTarget[knob] == target && targetSet[target].map { abs(current - $0) < 0.01 } == true
+        var picked = false
+        if knobTarget[knob] == target, let was: Double = targetSet[target] { picked = abs(current - was) < 0.01 }
         if !picked {
             let near = abs(hw - current) < 0.02
-            let crossed = knobHw[knob].map { ($0 - current) * (hw - current) <= 0 } ?? false
+            var crossed = false
+            if let last: Double = knobHw[knob] { let a: Double = last - current; let c: Double = hw - current; crossed = a * c <= 0 }
             picked = near || crossed
         }
         knobHw[knob] = hw; knobTarget[knob] = target

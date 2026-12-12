@@ -443,12 +443,12 @@ struct MPads: View {
                     Menu {
                         SwiftUI.Section("Slicing (8 slices over)") {
                             ForEach(Deck.sliceLengths, id: \.self) { b in
-                                Button((d.sliceBeats == b ? "✓ " : "") + beatsText(b * 8) + " beats") { d.setSliceBeats(b) }
+                                Button(ticked(d.sliceBeats == b, beatsText(b * 8) + " beats")) { d.setSliceBeats(b) }
                             }
                         }
                         SwiftUI.Section("Repeat while a pad is held") {
                             ForEach(Deck.sliceRepeatLens, id: \.self) { b in
-                                Button((d.sliceRepeatLen == b ? "✓ " : "") + beatsText(b) + (b == 1 ? " beat" : " beat")) { d.sliceRepeatLen = b }
+                                Button(ticked(d.sliceRepeatLen == b, beatsText(b) + " beat")) { d.sliceRepeatLen = b }
                             }
                         }
                     } label: { Text(beatsText(d.sliceBeats * 8)).font(.system(size: 13, weight: .semibold)).foregroundStyle(M.dim) }
@@ -459,7 +459,7 @@ struct MPads: View {
                 Spacer()
                 Menu {
                     ForEach(0..<Deck.padModeNames.count, id: \.self) { m in
-                        Button((d.padMode == m ? "✓ " : "") + Deck.padModeNames[m]) { d.setPadMode(m) }
+                        Button(ticked(d.padMode == m, Deck.padModeNames[m])) { d.setPadMode(m) }
                     }
                 } label: {
                     HStack(spacing: 6) {
@@ -606,6 +606,9 @@ struct MPad: View {
     }
 }
 
+/// a menu line with a tick when it is the one chosen
+func ticked(_ on: Bool, _ s: String) -> String { on ? "✓ " + s : s }
+
 func beatsText(_ b: Double) -> String { b >= 1 ? String(Int(b)) : "1/\(Int((1 / b).rounded()))" }
 
 // MARK: centre: the two part rings, the mixer and the moving waveforms
@@ -712,8 +715,8 @@ struct MNeuralButton: View {
             Button((d.solo == "harmonies" ? "✓ " : "") + "Neural Mix Solo: Harmonies") { d.soloStem("harmonies") }
             Button((d.solo == "drums" ? "✓ " : "") + "Neural Mix Solo: Drums") { d.soloStem("drums") }
             Divider()
-            Button((d.solo == "acapella" ? "✓ " : "") + "Neural Mix Solo Exclusive: Acapella") { d.soloStem("acapella") }
-            Button((d.solo == "instrumental" ? "✓ " : "") + "Neural Mix Solo Exclusive: Instrumental") { d.soloStem("instrumental") }
+            Button(ticked(d.solo == "acapella", "Neural Mix Solo Exclusive: Acapella")) { d.soloStem("acapella") }
+            Button(ticked(d.solo == "instrumental", "Neural Mix Solo Exclusive: Instrumental")) { d.soloStem("instrumental") }
             Button("All stems back") { d.soloStem("none") }
         } label: {
             Text("N").font(.system(size: 11, weight: .heavy))
