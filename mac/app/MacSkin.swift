@@ -83,6 +83,11 @@ struct MToolbar: View {
             HStack(spacing: 5) { Image(systemName: "rectangle.split.2x1"); Text("Two Decks") }.font(.system(size: 12)).foregroundStyle(M.dim)
         }
         .padding(.horizontal, 14).frame(height: 38)
+        // Marko, 12.12.2026: where djay has its logo, the top middle, DJ Mantra shows the real time
+        .overlay(TimelineView(.periodic(from: .now, by: 1)) { t in
+            Text(t.date, format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))
+                .font(.system(size: 15, weight: .semibold).monospacedDigit()).foregroundStyle(.white.opacity(0.9))
+        }.allowsHitTesting(false))
         .background(M.panel)
     }
 }
