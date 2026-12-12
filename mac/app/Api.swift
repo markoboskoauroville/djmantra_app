@@ -133,6 +133,10 @@ final class Api {
             if let v = num(r.body["crossfader"]) { en.jump(to: clamp(v)); done.append("crossfader") }
             if let v = num(r.body["master"]) { en.master = clamp(v); done.append("master") }
             if let t = num(r.body["transition"]) { en.transition(to: clamp(t), seconds: num(r.body["seconds"]) ?? 4); done.append("transition") }
+            if let o = r.body["output"] as? String {
+                guard let used = AudioOut.use(o) else { return fail("no such output device; devices: " + AudioOut.devices().map { $0.name }.joined(separator: ", ")) }
+                return json(["ok": true, "set": done, "output": used])
+            }
             return json(["ok": true, "set": done])
         case ("POST", "library"):
             return library(p.dropFirst().first ?? "", r.body)
@@ -237,7 +241,7 @@ final class Api {
     private func state() -> [String: Any] {
         let en = DJEngine.shared, lib = Library.shared
         return [
-            "app": APP_NAME, "version": VERSION, "djayTitles": DjayLibrary.shared.count, "decks": en.decks.map { deckState($0) },
+            "app": APP_NAME, "version": VERSION, "djayTitles": DjayLibrary.shared.count, "audioOut": AudioOut.current, "audioDevices": AudioOut.devices().map { $0.name }, "decks": en.decks.map { deckState($0) },
             "mixer": ["crossfader": en.crossfader, "master": en.master, "status": en.status],
             "automix": ["on": AutoMix.shared.on, "index": AutoMix.shared.index, "queue": AutoMix.shared.queue.map(\.path)],
             "library": ["folder": lib.browsePath.path, "shown": lib.shown.count, "search": lib.search, "selected": lib.selected?.path ?? NSNull(),
