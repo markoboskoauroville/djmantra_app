@@ -141,13 +141,31 @@ final class Api {
             return json(["ok": true, "set": done])
         case ("POST", "library"):
             return library(p.dropFirst().first ?? "", r.body)
+        case ("POST", "midi"):
+            // feed controller messages as if they came from the Mix Ultra: {"messages": [[0x91, 0x07, 0x7F], ...]}
+            let msgs = r.body["messages"] as? [[Any]] ?? []
+            for m in msgs {
+                let b = m.compactMap { ($0 as? NSNumber)?.intValue }
+                if b.count == 3 { Midi.shared.handle(b[0], b[1], b[2]) }
+            }
+            if r.body["refresh"] as? Bool == true { Midi.shared.refresh(force: true) }
+            return json(["ok": true, "fed": msgs.count])
+        case ("GET", "midi"):
+            let m = Midi.shared
+            var lights: [[Bool]] = []
+            for i in 0..<2 { lights.append(m.padLights(i)) }
+            return json(["connected": m.connected, "hercules": m.herculesConnected, "modes": m.mode, "beatLights": m.beatLights,
+                         "padLights": lights, "in": m.inLog.suffix(40).map { $0 }, "out": m.outLog.suffix(120).map { $0 },
+                         "ghosts": m.ghosts])
         case ("POST", "automix"):
             switch p.dropFirst().first ?? "" {
             case "start": if !AutoMix.shared.on { AutoMix.shared.start() }
             case "stop": if AutoMix.shared.on { AutoMix.shared.stop() }
+            case "next": AutoMix.shared.mixNow()
+            case "panel": AutoMix.shared.panel = r.body["show"] as? Bool ?? !AutoMix.shared.panel
             default: return fail("start or stop")
             }
-            return json(["ok": true, "automix": AutoMix.shared.on])
+            return json(["ok": true, "automix": AutoMix.shared.on, "upNext": AutoMix.shared.upNext.prefix(5).map(\.path), "panel": AutoMix.shared.panel])
         default: return fail("unknown route: GET / for the list", 404)
         }
     }
@@ -162,14 +180,26 @@ final class Api {
             Library.shared.load(URL(fileURLWithPath: path), deck: d.id)
             if b["play"] as? Bool == true { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { d.play() } }
         case "play": d.play()
+        case "bpmhalf": d.bpmHalf()
+        case "bpmdouble": d.bpmDouble()
+        case "downbeatleft": d.shiftDownbeat(-1)
+        case "downbeatright": d.shiftDownbeat(1)
+        case "resetsections": d.resetSections()
+        case "phrasesync": d.phraseSync()
+        case "matchkeytoggle": d.matchKeyToggle()
+        case "eject": d.eject()
+        case "loadnext": Library.shared.loadNeighbour(d.id, 1)
+        case "loadprevious": Library.shared.loadNeighbour(d.id, -1)
         case "pause": d.pause()
         case "toggle": d.togglePlay()
         case "pads":
             // {"mode": "slice" | "sections", "beats": 1, "repeat": true, "press": 3}
-            if let m = b["mode"] as? String { d.padMode = m == "slice" ? 1 : 0 }
+            if let m = b["mode"] as? String, let i = ["sections", "slice", "cues", "roll"].firstIndex(of: m) { d.setPadMode(i) }
+            if let x = num(b["repeatLen"]) { d.sliceRepeatLen = x }
             if let x = num(b["beats"]) { d.setSliceBeats(x) }
             if let r = b["repeat"] as? Bool, r != d.sliceRepeat { d.toggleSliceRepeat() }
-            if let i = (b["press"] as? NSNumber)?.intValue { d.slicePress(i) }
+            if let i = (b["press"] as? NSNumber)?.intValue { d.padPress(i, shift: b["shift"] as? Bool ?? false) }
+            if b["release"] as? Bool == true { d.padRelease() }
         case "seek":
             guard let t = num(b["time"]) else { return fail("time (seconds)") }
             d.seek(to: max(0, t))
@@ -237,20 +267,27 @@ final class Api {
     // MARK: state
 
     private func deckState(_ d: Deck) -> [String: Any] {
-        [
-            "deck": d.id, "name": d.name, "loaded": d.loaded, "title": d.title, "artist": d.artist, "path": d.url?.path ?? NSNull(),
-            "duration": d.duration, "time": d.time, "playing": d.playing, "bpm": d.bpm ?? NSNull(), "beatOffset": d.beatOffset ?? NSNull(),
-            "pitch": d.pitch, "range": d.range, "keyLock": d.keyLock, "synced": d.synced, "quantize": d.quantize,
-            "volume": d.volume, "gain": d.gain, "low": d.low, "mid": d.mid, "high": d.high, "filter": d.filter,
-            "padMode": d.padMode == 1 ? "slice" : "sections", "sliceBeats": d.sliceBeats, "sliceRepeat": d.sliceRepeat, "slice": d.sliceNow()?.index ?? -1, "looping": d.looping, "loopBeats": d.loopBeats, "jumpBeats": d.jumpBeats,
-            "cuePoints": d.cuePoints.map { v -> Any in if let v = v { return v } else { return NSNull() } }, "mixIn": d.cue, "analysing": d.analysing,
-            "sections": d.sections.indices.map { i -> [String: Any] in ["start": d.sections[i].start, "name": d.sections[i].name, "label": d.sectionFull(i), "key": d.sections[i].key ?? NSNull()] },
-            "key": d.key ?? NSNull(), "keyNow": d.keyNow ?? NSNull(), "keyShift": d.keyShift,
-            "section": d.sectionIndex(d.time).map { d.sections[$0].name } ?? NSNull(),
-            "meter": meterState(d),
-            "neural": ["on": d.neural, "vocals": d.vocals, "harmonies": d.harmonies, "drums": d.drums, "solo": d.solo, "active": d.stemActive,
-                       "unit": d.stemUnit != nil] as [String: Any],
-        ]
+        var o: [String: Any] = ["deck": d.id, "name": d.name, "loaded": d.loaded, "title": d.title, "artist": d.artist]
+        o["path"] = d.url?.path ?? NSNull()
+        o["duration"] = d.duration; o["time"] = d.time; o["playing"] = d.playing
+        o["bpm"] = d.bpm ?? NSNull(); o["beatOffset"] = d.beatOffset ?? NSNull()
+        o["pitch"] = d.pitch; o["range"] = d.range; o["keyLock"] = d.keyLock; o["synced"] = d.synced; o["quantize"] = d.quantize
+        o["volume"] = d.volume; o["gain"] = d.gain; o["low"] = d.low; o["mid"] = d.mid; o["high"] = d.high; o["filter"] = d.filter
+        o["padMode"] = ["sections", "slice", "cues", "roll"][d.padMode]
+        o["rollPad"] = d.rollPad; o["slicePadHeld"] = d.slicePadHeld; o["sliceRepeatLen"] = d.sliceRepeatLen
+        o["sliceBeats"] = d.sliceBeats; o["sliceRepeat"] = d.sliceRepeat; o["slice"] = d.sliceNow()?.index ?? -1
+        o["looping"] = d.looping; o["loopBeats"] = d.loopBeats; o["jumpBeats"] = d.jumpBeats
+        o["cuePoints"] = d.cuePoints.map { v -> Any in if let v = v { return v } else { return NSNull() } }
+        o["mixIn"] = d.cue; o["analysing"] = d.analysing
+        o["sections"] = d.sections.indices.map { i -> [String: Any] in ["start": d.sections[i].start, "name": d.sections[i].name, "label": d.sectionFull(i), "key": d.sections[i].key ?? NSNull()] }
+        o["key"] = d.key ?? NSNull(); o["keyNow"] = d.keyNow ?? NSNull(); o["keyShift"] = d.keyShift
+        o["section"] = d.sectionIndex(d.time).map { d.sections[$0].name } ?? NSNull()
+        o["beatInPhrase"] = d.beatInPhrase ?? NSNull()
+        o["meter"] = meterState(d)
+        var n: [String: Any] = ["on": d.neural, "vocals": d.vocals, "harmonies": d.harmonies, "drums": d.drums]
+        n["solo"] = d.solo; n["active"] = d.stemActive; n["unit"] = d.stemUnit != nil
+        o["neural"] = n
+        return o
     }
 
     /// the deck's level in dBFS after EQ, filter, fader, crossfader and gain (what reaches the master); low / high = the bands under
@@ -323,6 +360,10 @@ final class Api {
         "POST /library/select": "{path}",
         "POST /library/analyse": "{paths?} everything shown when none",
         "POST /library/tracks": "the tracks as shown",
-        "POST /automix/start | stop": "AutoMix of the list as shown",
+        "POST /automix/start | stop | next | panel": "AutoMix of the list as shown; next = mix into the next song now; panel {show}",
+        "POST /midi": "{messages: [[status, data1, data2], ...], refresh?} as if from the Mix Ultra",
+        "GET /midi": "controller modes, pad lights, the last messages in and out",
+        "POST /deck/{n}/pads": "{mode: sections|slice|cues|roll, beats, repeat, repeatLen, press: 0-7, shift, release: true}",
+        "POST /deck/{n}/bpmhalf | bpmdouble | downbeatleft | downbeatright | resetsections | phrasesync | matchkeytoggle | eject | loadnext | loadprevious": "deck tools",
     ]
 }

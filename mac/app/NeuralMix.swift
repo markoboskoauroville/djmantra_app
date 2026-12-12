@@ -262,6 +262,8 @@ extension Deck {
         case "vocals": want = (1, 0, 0)
         case "harmonies": want = (0, 1, 0)
         case "drums": want = (0, 0, 1)
+        case "instrumental": want = (0, 1, 1)       // djay "Neural Mix Solo Exclusive (2ch: Instrumental)": everything but the vocals
+        case "acapella": want = (1, 0, 0)           // "(2ch: Acappella)": the vocals alone
         default: want = (1, 1, 1)
         }
         if now == want { vocals = 1; harmonies = 1; drums = 1 } else { vocals = want.0; harmonies = want.1; drums = want.2 }

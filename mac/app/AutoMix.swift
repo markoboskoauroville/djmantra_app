@@ -9,12 +9,16 @@ final class AutoMix: ObservableObject {
     @Published var on = false
     @Published var queue: [URL] = []
     @Published var index = 0
+    /// the Automix panel beside the library (djay shows it at the right of the list)
+    @Published var panel = UserDefaults.standard.object(forKey: "automixPanel") as? Bool ?? true { didSet { UserDefaults.standard.set(panel, forKey: "automixPanel") } }
     static let bars = 8.0
 
     private var timer: Timer?
     private var live = 0                    // the deck that plays the song now
     private var blending: Double?           // the moment the blend started (time of the outgoing deck)
     private var readyNext = false
+    /// djay's Automix "Next track": mix into the next song from the next bar, without waiting for the chorus end
+    private var forceNext = false
 
     var e: DJEngine { DJEngine.shared }
 
@@ -94,9 +98,16 @@ final class AutoMix: ObservableObject {
             load(next, on: inc, play: false)
             return
         }
-        let t = out.time, endC = AutoMix.chorusEnd(out), blend = AutoMix.bars * AutoMix.barLen(out)
+        let t = out.time, blend = AutoMix.bars * AutoMix.barLen(out)
+        var endC = AutoMix.chorusEnd(out)
         if blending == nil {
+            if forceNext {
+                // the next bar line of the playing song
+                let bl = AutoMix.barLen(out), off = out.beatOffset ?? 0
+                endC = min(endC, off + ((t - off) / bl).rounded(.up) * bl)
+            }
             guard readyNext, t >= endC - 0.02 else { return }
+            forceNext = false
             // the blend starts on the bar after the chorus: the incoming song from its lead-in, tempo and beats in line
             e.sync(inc)
             inc.low = 0
@@ -105,7 +116,7 @@ final class AutoMix: ObservableObject {
             blending = endC
             return
         }
-        let p = max(0, min(1, (t - endC) / blend))
+        let p = max(0, min(1, (t - (blending ?? endC)) / blend))
         e.crossfader = live == 0 ? p : 1 - p
         if p >= 0.5 { inc.low = 0.5; out.low = 0 }                   // bass swap halfway
         if p >= 1 {
@@ -118,6 +129,21 @@ final class AutoMix: ObservableObject {
     }
 
     private func advance() { index += 1; if index >= queue.count { stop() } }
+
+    /// "Next track": mix into the next song now (from the next bar)
+    func mixNow() { if on { forceNext = true } else { start() } }
+    /// what comes next: while AutoMix plays, the song after the one playing; before, the list as it will be played
+    var upNext: [URL] {
+        if on { return Array(queue.dropFirst(index + 1)) }
+        let lib = Library.shared, list = lib.shown.map(\.url)
+        let from = lib.selected.flatMap { s in list.firstIndex(of: s) } ?? 0
+        return Array(list.dropFirst(from))
+    }
+    /// a row of Up Next clicked: that song comes next
+    func playNext(_ u: URL) {
+        guard on, let i = queue.firstIndex(of: u), i > index + 1 else { return }
+        queue.remove(at: i); queue.insert(u, at: index + 1)
+    }
 }
 
 extension Array { subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil } }

@@ -277,6 +277,12 @@ final class Library: ObservableObject {
         k.sections = sec; known[u.path] = k; save(); objectWillChange.send()
     }
 
+    /// a grid edited by hand (BPM Half / Double, Shift Downbeat, v25) is kept with the analysis
+    func setGrid(_ u: URL, bpm: Double, offset: Double) {
+        guard var k = known[u.path] else { return }
+        k.bpm = bpm; k.offset = offset; known[u.path] = k; save(); objectWillChange.send()
+    }
+
     private var saveTimer: Timer?
     private func save() {
         saveTimer?.invalidate()
@@ -347,4 +353,14 @@ final class Library: ObservableObject {
     }
 
     func loadSelected() { if let s = selected { loadToFree(s) } }
+
+    /// More > Load previous / next track: the track before or after the deck's own in the list as shown
+    func loadNeighbour(_ deck: Int, _ dir: Int) {
+        let list = shown; guard !list.isEmpty else { return }
+        let cur = DJEngine.shared.decks[deck].url
+        let i = cur.flatMap { u in list.firstIndex { $0.url == u } } ?? (dir > 0 ? -1 : list.count)
+        let j = i + dir
+        guard j >= 0, j < list.count else { return }
+        load(list[j].url, deck: deck)
+    }
 }

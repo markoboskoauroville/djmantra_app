@@ -144,7 +144,13 @@ final class Deck: ObservableObject, Identifiable {
     @Published var sliceBeats: Double = 4
     @Published var sliceRepeat = false
     /// cue points 1-4 (the keys W E R T / O I U Y of djay's Default set), kept per track
-    @Published var cuePoints: [Double?] = [nil, nil, nil, nil]
+    @Published var cuePoints: [Double?] = Array(repeating: nil, count: 8)
+    /// v25 pads: 0 SECTIONS, 1 SLICE, 2 HOT CUES (8, as djay's Cue Points), 3 LOOP ROLL; the roll pad held now (-1 none)
+    @Published var rollPad = -1
+    /// SLICE options (djay's Slice options popup): the repeat length while a slice pad is held, in beats (1/8 ... 1)
+    @Published var sliceRepeatLen: Double = 1
+    /// the slice pad held now (-1 none)
+    @Published var slicePadHeld = -1
     @Published var key: String?                 // overall key of the song
     @Published var keyShift = 0 { didSet { applyRate() } }   // semitones, KEY ‹ ›
     @Published var gain: Double = 0.5 { didSet { applyGain() } }       // 0.5 = 0 dB, ±12 dB (the mixer's GAIN)
@@ -409,14 +415,15 @@ final class Deck: ObservableObject, Identifiable {
 
     // cue points: pressing an empty one sets it here
     func cueJump(_ i: Int) {
-        guard loaded, i < 4 else { return }
+        guard loaded, i < 8 else { return }
         if let c = cuePoints[i] { seek(to: c) } else { setCuePoint(i) }
     }
     func setCuePoint(_ i: Int) {
-        guard loaded, i < 4, let u = url else { return }
+        guard loaded, i < 8, let u = url else { return }
         cuePoints[i] = gridSnap(time); CueStore.set(u, cuePoints)
     }
-    func clearCues() { cuePoints = [nil, nil, nil, nil]; if let u = url { CueStore.set(u, cuePoints) } }
+    func clearCues() { cuePoints = Array(repeating: nil, count: 8); if let u = url { CueStore.set(u, cuePoints) } }
+    func clearCue(_ i: Int) { guard i >= 0, i < 8 else { return }; cuePoints[i] = nil; if let u = url { CueStore.set(u, cuePoints) } }
 
     func step(_ kp: ReferenceWritableKeyPath<Deck, Double>, _ d: Double) { self[keyPath: kp] = max(0, min(1, self[keyPath: kp] + d)) }
     /// kill (the key twice brings it back)
@@ -601,7 +608,7 @@ enum CueStore {
     static func get(_ u: URL) -> [Double?] {
         let d = UserDefaults.standard.dictionary(forKey: "cuePoints") as? [String: [Double]] ?? [:]
         let v = d[u.path] ?? []
-        return (0..<4).map { $0 < v.count && v[$0] >= 0 ? v[$0] : nil }
+        return (0..<8).map { $0 < v.count && v[$0] >= 0 ? v[$0] : nil }
     }
     static func set(_ u: URL, _ c: [Double?]) {
         var d = UserDefaults.standard.dictionary(forKey: "cuePoints") as? [String: [Double]] ?? [:]

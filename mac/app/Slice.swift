@@ -52,7 +52,8 @@ struct MSlicePads: View {
                     GridRow {
                         ForEach(0..<4) { col in
                             let i = row * 4 + col
-                            MSlicePad(n: i + 1, light: light(i, now), part: now?.index == i ? now!.part : -1, colour: colour, on: d.loaded) { d.slicePress(i) }
+                            MSlicePad(n: i + 1, light: light(i, now), part: now?.index == i ? now!.part : -1, colour: colour, on: d.loaded,
+                                      down: { d.padPress(i) }, up: { d.padRelease() })
                         }
                     }
                 }
@@ -72,9 +73,10 @@ struct MSlicePads: View {
 }
 
 struct MSlicePad: View {
-    let n: Int, light: Double, part: Double, colour: Color, on: Bool, action: () -> Void
+    let n: Int, light: Double, part: Double, colour: Color, on: Bool, down: () -> Void, up: () -> Void
     var body: some View {
-        Button(action: action) {
+        // v25: press and hold (djay: "Holding a pad plays its slice; on release, playback jumps back to the correct position")
+        PressPad(down: { if on { down() } }, up: { if on { up() } }) {
             ZStack {
                 Rectangle().fill(M.tile)
                 Rectangle().fill(colour.opacity(0.55 * light))
@@ -96,6 +98,6 @@ struct MSlicePad: View {
             .overlay(Rectangle().stroke(colour.opacity(light >= 1 ? 1 : 0.45 * light), lineWidth: 1.5))
             .shadow(color: colour.opacity(0.75 * light), radius: light >= 1 ? 9 : 4)
             .zIndex(light)
-        }.buttonStyle(.hit).disabled(!on).padding(1)
+        }.padding(1)
     }
 }
