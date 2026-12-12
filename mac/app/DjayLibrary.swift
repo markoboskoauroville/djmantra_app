@@ -87,6 +87,13 @@ final class DjayLibrary {
     }
     func find(_ u: URL) -> Entry? {
         let t = Library.shared.track(u)
-        return find(title: t.title, artist: t.artist, duration: t.duration)
+        if let e = find(title: t.title, artist: t.artist, duration: t.duration) { return e }
+        // tags not read yet: "07. Black Box - Ride on Time.m4a" = artist and title
+        var name = u.deletingPathExtension().lastPathComponent
+        if let r = name.range(of: #"^\d+[\.\-]?\s*"#, options: .regularExpression) { name.removeSubrange(r) }
+        if let r = name.range(of: " - ") {
+            return find(title: String(name[r.upperBound...]), artist: String(name[..<r.lowerBound]), duration: t.duration)
+        }
+        return find(title: name, artist: "", duration: t.duration)
     }
 }

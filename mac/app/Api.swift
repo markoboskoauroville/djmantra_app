@@ -237,7 +237,7 @@ final class Api {
     private func state() -> [String: Any] {
         let en = DJEngine.shared, lib = Library.shared
         return [
-            "app": APP_NAME, "version": VERSION, "decks": en.decks.map { deckState($0) },
+            "app": APP_NAME, "version": VERSION, "djayTitles": DjayLibrary.shared.count, "decks": en.decks.map { deckState($0) },
             "mixer": ["crossfader": en.crossfader, "master": en.master, "status": en.status],
             "automix": ["on": AutoMix.shared.on, "index": AutoMix.shared.index, "queue": AutoMix.shared.queue.map(\.path)],
             "library": ["folder": lib.browsePath.path, "shown": lib.shown.count, "search": lib.search, "selected": lib.selected?.path ?? NSNull(),
