@@ -29,10 +29,11 @@ enum M {
 struct MacSkinView: View {
     @ObservedObject var e = DJEngine.shared
     /// the height of everything above the library as it is drawn (toolbar 38, deck tops 104, deck bodies 232, transport 66)
-    static let topDesign: CGFloat = 440
+    static let topDesign: CGFloat = 440 + MWaveTop.height
     var top: some View {
         VStack(spacing: 0) {
             MToolbar()
+            MWaveTop()
             ZStack(alignment: .top) {
                 VStack(spacing: 0) {
                     HStack(spacing: 0) {
@@ -57,7 +58,7 @@ struct MacSkinView: View {
         // Marko, 12.12.2026: compared full screen to full screen, djay's decks grow with the window and take more than half of
         // it, ours stayed small. The deck zone is now drawn at its own size and enlarged as one piece: half the window, at most 1.7x.
         GeometryReader { g in
-            let k = min(1.7, max(1, g.size.height * 0.5 / Self.topDesign))
+            let k = min(1.7, max(1, g.size.height * 0.64 / Self.topDesign))   // the reference gives the decks 65 % of the window
             VStack(spacing: 0) {
                 top.frame(width: g.size.width / k)
                     .scaleEffect(k, anchor: .topLeading)
@@ -442,8 +443,6 @@ struct MCentre: View {
         HStack(spacing: 6) {
             MRing(d: e.decks[0]).frame(width: 128, height: 128)
             MChannel(d: e.decks[0])
-            VStack(spacing: 2) { ScrollWave(d: e.decks[0]); ScrollWave(d: e.decks[1]) }
-                .frame(width: 190).padding(.top, 70)
             MChannel(d: e.decks[1])
             MRing(d: e.decks[1]).frame(width: 128, height: 128)
         }
