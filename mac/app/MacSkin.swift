@@ -447,7 +447,8 @@ struct MCentre: View {
             MChannel(d: e.decks[1])
             MRing(d: e.decks[1]).frame(width: 128, height: 128)
         }
-        .frame(width: 560, alignment: .bottom)
+        .fixedSize(horizontal: true, vertical: false)      // as wide as its parts: at 560 the Deck B ring was cut at its right edge
+        .padding(.horizontal, 8)
         .padding(.bottom, 8)
     }
 }
