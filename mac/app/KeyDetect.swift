@@ -37,13 +37,18 @@ enum Keys {
         return d
     }
 
+    /// profiles from electronic dance music (Faraldo's EDM-A): the closest to djay Pro on the 225 test songs (147 equal,
+    /// Krumhansl-Kessler 143), 12.12.2026
+    static let edmMajor: [Double] = [0.1652, 0.0475, 0.0829, 0.0669, 0.0999, 0.0927, 0.0529, 0.1316, 0.0522, 0.0744, 0.0694, 0.0641]
+    static let edmMinor: [Double] = [0.1724, 0.0534, 0.0761, 0.1004, 0.0562, 0.0853, 0.0498, 0.1345, 0.0746, 0.0500, 0.0919, 0.0555]
+
     private static func best(_ c: [Double]) -> (key: String, score: Double)? {
         guard c.reduce(0, +) > 0 else { return nil }
         let mc = c.reduce(0, +) / 12
         let x = c.map { $0 - mc }, sx = sqrt(x.reduce(0) { $0 + $1 * $1 })
         guard sx > 0 else { return nil }
         var bestK = "", bestS = -2.0
-        for (prof, isMinor) in [(Keys.major, false), (Keys.minor, true)] {
+        for (prof, isMinor) in [(Keys.edmMajor, false), (Keys.edmMinor, true)] {
             let pm = prof.reduce(0, +) / 12
             let p = prof.map { $0 - pm }, sp = sqrt(p.reduce(0) { $0 + $1 * $1 })
             for r in 0..<12 {
@@ -94,7 +99,7 @@ enum Keys {
                     }
                 }
                 var c = [Double](repeating: 0, count: 12)
-                for k in 1..<n / 2 where pcOf[k] >= 0 { c[pcOf[k]] += Double(mags[k]).squareRoot() }
+                for k in 1..<n / 2 where pcOf[k] >= 0 { c[pcOf[k]] += Double(mags[k]) }      // power, each frame then to sum 1
                 let s = c.reduce(0, +)
                 if s > 0 { out.append((Double(consumed) * Double(dec) / sr, c.map { $0 / s })) }
                 mono.removeFirst(hop); consumed += hop

@@ -3,6 +3,7 @@
 // 200 Hz and 2500 Hz (DJ Mantra's "djay bands", analyzerwaveform.cpp), each point the band's peak, 0...255. From the same pass:
 // the tempo and the first beat. Then SECTIONS (Sections.swift) on the beat grid.
 import AVFoundation
+import Accelerate
 
 struct Wave {
     static let perSecond = 441.0
@@ -99,29 +100,51 @@ enum Analysis {
         var acc: Float = 0
         for i in 0..<on.count { acc += on[i]; if i >= w { acc -= on[i - w] }; smooth[i] = max(0, on[i] - acc / Float(min(i + 1, w))) }
         on = smooth
-        let minLag = Int(fps * 60 / 180), maxLag = Int(fps * 60 / 70)
-        let len = min(on.count, Int(fps * 120))
-        let start = max(0, min(on.count - len, Int(fps * 20)))
-        var best = 0, bestV: Float = 0
-        var corr = [Float](repeating: 0, count: maxLag + 2)
-        for lag in minLag...maxLag {
-            var s: Float = 0
-            var i = start
-            while i + lag < start + len { s += on[i] * on[i + lag]; i += 1 }
-            corr[lag] = s
-            if s > bestV { bestV = s; best = lag }
+        // Tuned against djay Pro 6 on 228 songs (12.12.2026, DJ_MANTRA_SWIFT_PRIVATE tools/tune): the autocorrelation of the
+        // whole track; every tempo from 60 to 200 is scored by its beat, two beats and four beats, minus the triplet lags
+        // (a swung track otherwise comes out at 4:3), with a soft preference around 110; then the peak is sharpened on the
+        // two- and four-beat lags.
+        let maxLag = Int(fps * 60 / 55 * 4) + 4
+        guard on.count > maxLag * 2 else { return (nil, nil) }
+        var ac = [Double](repeating: 0, count: maxLag + 2)
+        on.withUnsafeBufferPointer { p in
+            for lag in 0...maxLag + 1 {
+                var s: Float = 0
+                vDSP_dotpr(p.baseAddress!, 1, p.baseAddress! + lag, 1, &s, vDSP_Length(on.count - lag))
+                ac[lag] = Double(s)
+            }
         }
-        guard best > 0 else { return (nil, nil) }
-        var lag = Double(best)
-        if best > minLag, best < maxLag {
-            let y0 = Double(corr[best - 1]), y1 = Double(corr[best]), y2 = Double(corr[best + 1])
-            let d = y0 - 2 * y1 + y2
-            if abs(d) > 1e-9 { lag += 0.5 * (y0 - y2) / d }
+        guard ac[0] > 0 else { return (nil, nil) }
+        let a0 = ac[0]
+        for i in 0..<ac.count { ac[i] /= a0 }
+        func at(_ x: Double) -> Double {
+            let j = Int(x)
+            guard j >= 1, j + 1 < ac.count else { return 0 }
+            return ac[j] * (1 - (x - Double(j))) + ac[j + 1] * (x - Double(j))
         }
-        var bpm = 60 * fps / lag
-        while bpm < 85 { bpm *= 2 }
-        while bpm > 175 { bpm /= 2 }
-        bpm = (bpm * 10).rounded() / 10
+        var bestB = 0.0, topScore = -Double.infinity
+        var cand = 60.0
+        while cand < 200 {
+            let lag = fps * 60 / cand
+            var sc = at(lag) + 0.5 * at(lag * 2) + 0.25 * at(lag * 4) - 0.3 * (at(lag / 3) + at(lag * 2 / 3))
+            let z = log2(cand / 110) / 0.6
+            sc *= exp(-0.5 * z * z)
+            if sc > topScore { topScore = sc; bestB = cand }
+            cand += 0.25
+        }
+        guard bestB > 0 else { return (nil, nil) }
+        var lagB = fps * 60 / bestB
+        for k in [2.0, 4.0] {
+            let x = lagB * k, w = max(2, Int(x * 0.012)), j0 = Int(x.rounded())
+            let lo = max(1, j0 - w), hi = min(ac.count - 2, j0 + w)
+            if hi <= lo { break }
+            var j = lo
+            for i in lo...hi where ac[i] > ac[j] { j = i }
+            if ac[j] <= 0 { break }
+            let y0 = ac[j - 1], y1 = ac[j], y2 = ac[j + 1], d = y0 - 2 * y1 + y2
+            lagB = (Double(j) + (abs(d) > 1e-12 ? 0.5 * (y0 - y2) / d : 0)) / k
+        }
+        var bpm = (60 * fps / lagB * 100).rounded() / 100
         if let h = hint, h > 40, h < 250 { bpm = h }
         let period = 60 / bpm * fps
         var bestP = 0.0, bestS: Float = -1

@@ -60,7 +60,7 @@ final class Library: ObservableObject {
     init() {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("DJ Mantra")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        store = dir.appendingPathComponent("analysis-v3.json")
+        store = dir.appendingPathComponent("analysis-v4.json")
         if let d = try? Data(contentsOf: store), let j = try? JSONDecoder().decode([String: Known].self, from: d) { known = j }
         let music = FileManager.default.urls(for: .musicDirectory, in: .userDomainMask).first ?? URL(fileURLWithPath: NSHomeDirectory())
         let f = UserDefaults.standard.string(forKey: "folder").map { URL(fileURLWithPath: $0) } ?? music
