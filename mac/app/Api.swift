@@ -105,8 +105,13 @@ final class Api {
             let u = URL(fileURLWithPath: path)
             guard let k = lib.analysis(u) else { return json(["analysed": false]) }
             let dj = DjayLibrary.shared.find(u)
-            return json(["analysed": true, "bpm": k.bpm, "offset": k.offset, "key": k.key ?? NSNull(), "djay": dj.map { ["bpm": $0.bpm, "key": $0.key ?? NSNull()] as [String: Any] } ?? NSNull(),
-                         "sections": k.sections.map { ["start": $0.start, "name": $0.name, "key": $0.key ?? NSNull()] as [String: Any] }])
+            var out: [String: Any] = ["analysed": true, "bpm": k.bpm, "offset": k.offset]
+            out["key"] = k.key ?? "" as Any
+            if let dj = dj { var o: [String: Any] = ["bpm": dj.bpm]; o["key"] = dj.key ?? ""; out["djay"] = o }
+            var secs: [[String: Any]] = []
+            for x in k.sections { var o: [String: Any] = ["start": x.start, "name": x.name]; o["key"] = x.key ?? ""; secs.append(o) }
+            out["sections"] = secs
+            return json(out)
         case ("GET", "deck"):
             guard let d = deckAt(p.dropFirst().first) else { return fail("deck 0 or 1") }
             return json(deckState(d))
