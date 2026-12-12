@@ -28,7 +28,9 @@ enum M {
 
 struct MacSkinView: View {
     @ObservedObject var e = DJEngine.shared
-    var body: some View {
+    /// the height of everything above the library as it is drawn (toolbar 38, deck tops 104, deck bodies 232, transport 66)
+    static let topDesign: CGFloat = 440
+    var top: some View {
         VStack(spacing: 0) {
             MToolbar()
             ZStack(alignment: .top) {
@@ -48,47 +50,25 @@ struct MacSkinView: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
             MTransport().frame(height: 66)
-            Rectangle().fill(M.line).frame(height: 1)
-            MLibrary()
+        }
+        .frame(height: Self.topDesign, alignment: .top)
+    }
+    var body: some View {
+        // Marko, 12.12.2026: compared full screen to full screen, djay's decks grow with the window and take more than half of
+        // it, ours stayed small. The deck zone is now drawn at its own size and enlarged as one piece: half the window, at most 1.7x.
+        GeometryReader { g in
+            let k = min(1.7, max(1, g.size.height * 0.5 / Self.topDesign))
+            VStack(spacing: 0) {
+                top.frame(width: g.size.width / k)
+                    .scaleEffect(k, anchor: .topLeading)
+                    .frame(width: g.size.width, height: Self.topDesign * k, alignment: .topLeading)
+                Rectangle().fill(M.line).frame(height: 1)
+                MLibrary()
+            }
         }
         .background(M.bg)
         .foregroundStyle(M.text)
         .preferredColorScheme(.dark)
-    }
-}
-
-struct MToolbar: View {
-    @ObservedObject var midi = Midi.shared
-    @ObservedObject var look = Look.shared
-    @ObservedObject var lib = Library.shared
-    var body: some View {
-        HStack(spacing: 18) {
-            Menu {
-                Button("Choose Music Folder…") { lib.choose() }
-                Button(lib.analysing.isEmpty ? "Analyse All (tempo and SECTIONS)" : "Stop Analysing") { lib.analyseAll() }
-                Picker("Click in the list", selection: $lib.loadMode) { ForEach(LoadMode.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
-                Divider()
-                Button("Check for Updates…") { Updater.checkAtStart(delay: 0, manual: true) }
-            } label: { Image(systemName: "line.3.horizontal").font(.system(size: 15)) }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            Text("DJ MANTRA").font(.system(size: 12, weight: .heavy)).foregroundStyle(M.dim)
-            AutoMixButton()
-            Spacer()
-            HStack(spacing: 6) {
-                Circle().fill(midi.herculesConnected ? M.play : Color.gray.opacity(0.5)).frame(width: 7, height: 7)
-                Text(midi.herculesConnected ? "Mix Ultra" : "No controller").font(.system(size: 11)).foregroundStyle(M.dim)
-            }
-            Picker("", selection: $look.kind) { ForEach(SkinKind.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
-                .pickerStyle(.segmented).frame(width: 130)
-            HStack(spacing: 5) { Image(systemName: "rectangle.split.2x1"); Text("Two Decks") }.font(.system(size: 12)).foregroundStyle(M.dim)
-        }
-        .padding(.horizontal, 14).frame(height: 38)
-        // Marko, 12.12.2026: where djay has its logo, the top middle, DJ Mantra shows the real time
-        .overlay(TimelineView(.periodic(from: .now, by: 1)) { t in
-            Text(t.date, format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))
-                .font(.system(size: 15, weight: .semibold).monospacedDigit()).foregroundStyle(.white.opacity(0.9))
-        }.allowsHitTesting(false))
-        .background(M.panel)
     }
 }
 
