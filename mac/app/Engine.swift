@@ -209,8 +209,9 @@ final class Deck: ObservableObject, Identifiable {
             bpm = known?.bpm; beatOffset = known?.offset; sections = known?.sections ?? []; key = known?.key; keyShift = 0
             analysing = true
             DispatchQueue.global(qos: .userInitiated).async {
-                var r = Analysis.run(u, known: known.map { ($0.bpm, $0.offset) })
-                if r != nil { let k = Keys.detect(u, r!.sections); r!.sections = k.sections; r!.key = k.overall }
+                var r0 = Analysis.run(u, known: known.map { ($0.bpm, $0.offset) })
+                if r0 != nil { let k = Keys.detect(u, r0!.sections); r0!.sections = k.sections; r0!.key = k.overall }
+                let r = r0
                 DispatchQueue.main.async {
                     guard self.url == u else { return }
                     self.analysing = false

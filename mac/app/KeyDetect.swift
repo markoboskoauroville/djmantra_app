@@ -43,14 +43,14 @@ enum Keys {
         let x = c.map { $0 - mc }, sx = sqrt(x.reduce(0) { $0 + $1 * $1 })
         guard sx > 0 else { return nil }
         var bestK = "", bestS = -2.0
-        for (prof, minor) in [(major, false), (minor, true)] {
+        for (prof, isMinor) in [(Keys.major, false), (Keys.minor, true)] {
             let pm = prof.reduce(0, +) / 12
             let p = prof.map { $0 - pm }, sp = sqrt(p.reduce(0) { $0 + $1 * $1 })
             for r in 0..<12 {
                 var dot = 0.0
                 for i in 0..<12 { dot += x[(i + r) % 12] * p[i] }
                 let s = dot / (sx * sp)
-                if s > bestS { bestS = s; bestK = name(r, minor) }
+                if s > bestS { bestS = s; bestK = name(r, isMinor) }
             }
         }
         return (bestK, bestS)
@@ -73,7 +73,8 @@ enum Keys {
             let hz = Double(k) * sr2 / Double(n)
             if hz >= 110, hz <= 1760 { pcOf[k] = ((Int((12 * log2(hz / 440) + 69).rounded()) % 12) + 12) % 12 }
         }
-        var mono = [Float](), out: [(Double, [Double])]()
+        var mono = [Float]()
+        var out = [(Double, [Double])]()
         var real = [Float](repeating: 0, count: n / 2), imag = [Float](repeating: 0, count: n / 2)
         var frame = [Float](repeating: 0, count: n), consumed = 0
         func flush() {
