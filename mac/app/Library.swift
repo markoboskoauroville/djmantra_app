@@ -16,9 +16,12 @@ struct Track: Identifiable, Hashable {
     var bpm: Double = 0
     var genre: String = ""
     var label: String = ""
+    var key: String = ""      // Camelot ("8A"), from the analysis
+    var album: String = ""
+    var year: String = ""
 }
 
-struct Meta { var title: String, artist: String, duration: Double, genre: String, label: String }
+struct Meta { var title: String, artist: String, duration: Double, genre: String, label: String; var album = "", year = "" }
 
 struct Known: Codable { var bpm: Double; var offset: Double; var sections: [Section]; var preview: [UInt8]; var key: String? = nil }
 
@@ -95,7 +98,8 @@ final class Library: ObservableObject {
     func track(_ u: URL) -> Track {
         let m = meta[u]
         return Track(id: u, title: m?.title ?? u.deletingPathExtension().lastPathComponent, artist: m?.artist ?? "", duration: m?.duration ?? 0,
-                     bpm: known[u.path]?.bpm ?? 0, genre: m?.genre ?? "", label: m?.label ?? "")
+                     bpm: known[u.path]?.bpm ?? 0, genre: m?.genre ?? "", label: m?.label ?? "",
+                     key: known[u.path]?.key.map { Keys.camelot($0) } ?? "", album: m?.album ?? "", year: m?.year ?? "")
     }
 
     var base: [Track] {
@@ -116,7 +120,7 @@ final class Library: ObservableObject {
     }
 
     var shown: [Track] {
-        var list = base.map { var t = $0; t.bpm = known[t.url.path]?.bpm ?? 0; return t }
+        var list = base.map { var t = $0; let k = known[t.url.path]; t.bpm = k?.bpm ?? 0; t.key = k?.key.map { Keys.camelot($0) } ?? ""; return t }
         let q = search.trimmingCharacters(in: .whitespaces).lowercased()
         if !q.isEmpty { list = list.filter { ($0.title + " " + $0.artist + " " + $0.url.lastPathComponent).lowercased().contains(q) } }
         if let lo = Double(bpmMin) { list = list.filter { $0.bpm >= lo } }
@@ -209,6 +213,8 @@ final class Library: ObservableObject {
                         let id = item.identifier?.rawValue ?? ""
                         if item.commonKey == .commonKeyTitle { m.title = s }
                         else if item.commonKey == .commonKeyArtist { m.artist = s }
+                        else if item.commonKey == .commonKeyAlbumName { m.album = s }
+                        else if item.commonKey == .commonKeyCreationDate || id.hasSuffix("TYER") || id.hasSuffix("TDRC") || id.hasSuffix("%A9day") { m.year = String(s.prefix(4)) }
                         else if item.commonKey == .commonKeyPublisher || id.hasSuffix("TPUB") || id.lowercased().contains("label") { m.label = s }
                         else if id.hasSuffix("TCON") || id.hasSuffix("%A9gen") || id.hasSuffix("gnre") || id.lowercased().contains("genre") { m.genre = s }
                     }

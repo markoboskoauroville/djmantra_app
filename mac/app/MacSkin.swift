@@ -129,27 +129,38 @@ struct ArtView: View {
 struct MDeckTop: View {
     @ObservedObject var d: Deck
     var body: some View {
-        let right = d.id == 1
+        // as the reference draws both decks: artwork, title over artist | BPM, the time left with a minus, the key in Camelot
+        // with KEY ‹ › under it
         VStack(spacing: 4) {
             HStack(spacing: 10) {
-                if !right { ArtView(url: d.url) }
-                VStack(alignment: right ? .trailing : .leading, spacing: 2) {
-                    Text(d.title).font(.system(size: 15, weight: .medium)).lineLimit(1)
-                    HStack(spacing: 10) {
+                ArtView(url: d.url)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(d.title).font(.system(size: 16, weight: .medium)).lineLimit(1)
+                    HStack(spacing: 8) {
                         Text(d.artist).lineLimit(1)
-                        Text(d.bpm.map { String(format: "%.0f BPM", $0) } ?? (d.analysing ? "… BPM" : ""))
-                        // the key now (of the part under the playhead, moved by KEY ‹ ›), the overall key in the tooltip
-                        if let k = d.keyNow { Text("\(k) \(Keys.camelot(k))").help("Key of this part. Whole song: \(d.key ?? "?")").foregroundStyle(M.text) }
+                        if d.loaded {
+                            Rectangle().fill(M.line).frame(width: 1, height: 14)
+                            Text(d.bpm.map { String(format: "%.0f BPM", $0) } ?? (d.analysing ? "… BPM" : "")).fixedSize()
+                        }
                     }.font(.system(size: 13)).foregroundStyle(M.dim)
                 }
-                .frame(maxWidth: .infinity, alignment: right ? .trailing : .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 TimelineView(.periodic(from: .now, by: 0.05)) { _ in
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text(clock2(d.time)).font(.system(size: 16, weight: .medium).monospacedDigit())
-                        Text(clock2(d.duration, short: true)).font(.system(size: 12).monospacedDigit()).foregroundStyle(M.dim)
-                    }
+                    Text(d.loaded ? "-" + clock2(d.duration - d.time) : "").font(.system(size: 15, weight: .medium).monospacedDigit())
+                        .help("Time left. Whole track: \(clock2(d.duration, short: true))")
                 }
-                if right { ArtView(url: d.url) }
+                VStack(spacing: 3) {
+                    Text(d.keyNow.map { Keys.camelot($0) } ?? "").font(.system(size: 15, weight: .medium)).foregroundStyle(Color(hex: 0x4D9BFF))
+                        .help(d.keyNow.map { "Key of this part: \($0). Whole song: \(d.key ?? "?")" } ?? "")
+                    HStack(spacing: 6) {
+                        Button { d.shiftKey(-1) } label: { Image(systemName: "chevron.left").font(.system(size: 9, weight: .bold)) }.buttonStyle(.plain)
+                        Text("KEY").font(.system(size: 10, weight: .semibold)).padding(.horizontal, 5).padding(.vertical, 1)
+                            .overlay(RoundedRectangle(cornerRadius: 3).stroke(d.keyShift == 0 ? M.faint : Color(hex: 0x4D9BFF), lineWidth: 1))
+                            .onTapGesture { d.keyShift = 0 }.help("KEY ‹ ›: move the key by half steps. Click KEY: back to the track's own key.")
+                        Button { d.shiftKey(1) } label: { Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)) }.buttonStyle(.plain)
+                    }.foregroundStyle(M.dim)
+                }
+                .frame(width: 74).opacity(d.loaded ? 1 : 0.3)
             }
             .padding(.horizontal, 12).padding(.top, 8)
             MOverview(d: d).frame(height: 46).padding(.horizontal, 10)
@@ -720,14 +731,17 @@ struct MTrackTable: View {
             }
             .padding(.horizontal, 12).frame(height: 36)
             Table(of: Track.self, selection: $lib.selected, sortOrder: $lib.sort) {
+                // the reference's order: artwork, Preview, Title, Artist, BPM, Key, Time, Genre, Album, Year
                 TableColumn("") { t in ArtView(url: t.url, size: 34, wide: 84) }.width(88)
+                TableColumn("Preview") { t in PreviewCell(url: t.url).frame(height: 18) }.width(min: 80, ideal: 120)
                 TableColumn("Title", value: \.title) { t in Text(t.title).lineLimit(1) }
                 TableColumn("Artist", value: \.artist) { t in Text(t.artist).lineLimit(1) }
-                TableColumn("Genre", value: \.genre) { t in Text(t.genre).lineLimit(1) }.width(min: 60, ideal: 110)
-                TableColumn("Time", value: \.duration) { t in Text(t.duration > 0 ? clock2(t.duration, short: true) : "").monospacedDigit() }.width(56)
                 TableColumn("BPM", value: \.bpm) { t in Text(t.bpm > 0 ? String(format: "%.0f", t.bpm) : "").monospacedDigit() }.width(48)
-                TableColumn("Sections") { t in PreviewCell(url: t.url).frame(height: 18) }.width(min: 80, ideal: 130)
-                TableColumn("Label", value: \.label) { t in Text(t.label).lineLimit(1) }.width(min: 60, ideal: 140)
+                TableColumn("Key", value: \.key) { t in Text(t.key).foregroundStyle(Color(hex: 0x4D9BFF)) }.width(44)
+                TableColumn("Time", value: \.duration) { t in Text(t.duration > 0 ? clock2(t.duration, short: true) : "").monospacedDigit() }.width(56)
+                TableColumn("Genre", value: \.genre) { t in Text(t.genre).lineLimit(1) }.width(min: 60, ideal: 110)
+                TableColumn("Album", value: \.album) { t in Text(t.album).lineLimit(1) }.width(min: 60, ideal: 200)
+                TableColumn("Year", value: \.year) { t in Text(t.year).monospacedDigit() }.width(48)
             } rows: {
                 ForEach(list) { t in TableRow(t).draggable(t.url) }
             }
