@@ -8,7 +8,7 @@
 import AppKit
 import SwiftUI
 
-let VERSION = 14
+let VERSION = 15
 let APP_NAME = "DJ Mantra"
 
 @main
@@ -31,7 +31,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.appearance = NSAppearance(named: .darkAqua)
         window.backgroundColor = NSColor(red: 0.035, green: 0.04, blue: 0.055, alpha: 1)
         window.contentView = NSHostingView(rootView: MainView().padding(.top, 18))
-        window.delegate = self; window.setFrameAutosaveName("DJMantraMain"); window.center(); window.makeKeyAndOrderFront(nil)
+        window.delegate = self; window.setFrameAutosaveName("DJMantraMain")
+        // Marko, 12.12.2026: the DJ app lives on the BenQ, never on the MacBook display. It always opens filling the largest display.
+        if let big = NSScreen.screens.max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) {
+            window.setFrame(big.visibleFrame, display: true)
+        } else { window.center() }
+        window.makeKeyAndOrderFront(nil)
         let menu = NSMenu(); let item = NSMenuItem(); menu.addItem(item)
         let sub = NSMenu()
         sub.addItem(withTitle: "Choose Music Folder…", action: #selector(chooseFolder), keyEquivalent: "o")
