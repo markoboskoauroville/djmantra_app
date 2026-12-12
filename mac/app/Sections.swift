@@ -102,6 +102,93 @@ enum Sections {
 
     // MARK: detector v3 (energy changes, level 3)
 
+    // MARK: V4 (12.12.2026): parts as djay Pro cuts them, measured on 97 songs (DJ_MANTRA_SWIFT_PRIVATE docs/PARITY.md)
+    // Müller, Fundamentals of Music Processing, 4.4.1: the three bands per BEAT -> self-similarity -> checkerboard novelty at
+    // 8 and 16 beats -> the downbeat is the beat phase that collects most novelty -> dynamic programming over the part
+    // lengths djay uses (8 bars 523 times, 16 bars 184, 4 bars 81 ...), each border paid by the novelty at its bar.
+    static let v4Prior: [(Int, Double)] = [(3, 4), (4, 81), (5, 7), (6, 5), (7, 24), (8, 523), (9, 33), (10, 14), (11, 6), (12, 38),
+                                           (13, 4), (14, 6), (15, 14), (16, 184), (17, 11), (18, 8), (20, 15), (24, 13), (32, 4)]
+    static let v4Weight = 5.0, v4Cost = 0.2
+
+    static func checker95(_ ssm: [[Double]], _ half: Int) -> [Double] {
+        let n = ssm.count, m = 2 * half
+        var g = [Double](repeating: 0, count: m)
+        for i in 0..<m { let x = -1.5 + 3.0 * Double(i) / Double(max(1, m - 1)); g[i] = exp(-0.5 * x * x) }
+        var norm = 0.0
+        for r in 0..<m { for k in 0..<m { norm += g[r] * g[k] } }
+        var nov = [Double](repeating: 0, count: n)
+        for i in 0..<n {
+            var s = 0.0
+            for r in 0..<m {
+                let row = max(0, min(n - 1, i - half + r))
+                for k in 0..<m {
+                    let col = max(0, min(n - 1, i - half + k))
+                    s += g[r] * g[k] * (((r < half) == (k < half)) ? 1 : -1) * ssm[row][col]
+                }
+            }
+            nov[i] = max(0, s / norm)
+        }
+        let p = percentile(nov, 95)
+        return nov.map { $0 / (p + 1e-9) }
+    }
+
+    static func beatsV4(_ points: [Bands], _ beats: [Double], _ bpb: Int) -> (downbeat: Int, starts: [Int]) {
+        let n = beats.count - 1
+        guard !points.isEmpty, n >= 16 * bpb else { return (0, []) }
+        // the three bands of every beat, log, each band to zero mean and unit spread, every beat to unit length
+        var f = [[Double]](repeating: [0, 0, 0], count: n)
+        for i in 0..<n { let b = logB(spanMean(points, beats[i], beats[i + 1])); f[i] = [b.0, b.1, b.2] }
+        for c in 0..<3 {
+            var mean = 0.0
+            for i in 0..<n { mean += f[i][c] }
+            mean /= Double(n)
+            var v = 0.0
+            for i in 0..<n { let d = f[i][c] - mean; v += d * d }
+            let sd = (v / Double(n)).squareRoot() + 1e-6
+            for i in 0..<n { f[i][c] = (f[i][c] - mean) / sd }
+        }
+        for i in 0..<n {
+            let l = (f[i][0] * f[i][0] + f[i][1] * f[i][1] + f[i][2] * f[i][2]).squareRoot() + 1e-9
+            f[i] = [f[i][0] / l, f[i][1] / l, f[i][2] / l]
+        }
+        var ssm = [[Double]](repeating: [Double](repeating: 0, count: n), count: n)
+        for i in 0..<n { for k in i..<n { let v = f[i][0] * f[k][0] + f[i][1] * f[k][1] + f[i][2] * f[k][2]; ssm[i][k] = v; ssm[k][i] = v } }
+        let a = checker95(ssm, 2 * bpb), b = checker95(ssm, 4 * bpb)
+        var loc = [Double](repeating: 0, count: n)
+        for i in 0..<n { var m = 0.0; for k in max(0, i - 1)...min(n - 1, i + 1) { m = max(m, (a[k] + b[k]) / 2) }; loc[i] = m }
+        // the downbeat: the phase whose 16 strongest bars carry most change
+        var downbeat = 0, best = -1.0
+        for p in 0..<bpb {
+            var v: [Double] = []
+            var i = p
+            while i < n { v.append(loc[i]); i += bpb }
+            let top = v.sorted(by: >).prefix(16).reduce(0, +)
+            if top > best { best = top; downbeat = p }
+        }
+        var s: [Double] = []
+        var i = downbeat
+        while i < n { s.append(loc[i] - v4Cost); i += bpb }
+        // best(k) = max over a likely length L of best(k - L) + log p(L) + weight * novelty(k); the first and the last part are free
+        let nb = s.count, total = v4Prior.reduce(0.0) { $0 + $1.1 }
+        var score = [Double](repeating: -1e9, count: nb + 1), back = [Int](repeating: 0, count: nb + 1)
+        score[0] = 0
+        if nb > 1 { for k in 1..<min(nb, 35) { score[k] = v4Weight * s[k] + log(1.0 / 34.0) } }
+        for k in 1...nb {
+            for (len, cnt) in v4Prior {
+                let j = k - len
+                if j < 1 { continue }
+                let v = score[j] + log(cnt / total) + (k < nb ? v4Weight * s[k] : 0)
+                if v > score[k] { score[k] = v; back[k] = j }
+            }
+        }
+        var end = nb, bestEnd = -1e18
+        for k in max(1, nb - 40)...nb { let v = score[k] + (k == nb ? 0 : log(1.0 / 40.0)); if v > bestEnd { bestEnd = v; end = k } }
+        var cuts: [Int] = []
+        var k = end
+        while k > 0 { if k < nb { cuts.append(k) }; k = back[k] }
+        return (downbeat, cuts.sorted().map { downbeat + $0 * bpb })
+    }
+
     static func beatsV3(_ points: [Bands], _ beats: [Double], _ bpb: Int) -> (downbeat: Int, starts: [Int]) {
         guard !points.isEmpty, beats.count >= 16 * bpb else { return (0, []) }
         var downbeat = 0, bestChange = -1.0
@@ -304,12 +391,13 @@ enum Sections {
     }
 
     /// only INTRO, OUTRO and AMBIENT neighbours become one (V96)
+    static var keepAll = true      // V4: every border stays, also between two parts of the same name (djay Pro keeps them)
     static func merge(_ parts: [(Int, String)], club: Bool) -> [(Int, String)] {
         var m: [(Int, String)] = []
         for p in parts {
             let same = !m.isEmpty && m.last!.1 == p.1
             let mergeable = p.1 == "INTRO" || p.1 == "OUTRO" || p.1 == "AMBIENT"
-            if !same || !mergeable { m.append(p) }
+            if !same || !mergeable || keepAll { m.append(p) }
         }
         return m
     }
@@ -326,9 +414,9 @@ enum Sections {
         var t = offset.truncatingRemainder(dividingBy: l)
         let dur = Double(n) / fps
         while t < dur { beats.append(t * fps); t += l }
-        let (_, found) = beatsV3(points, beats, bpb)
+        let (down, found) = beatsV4(points, beats, bpb)
         guard !found.isEmpty else { return [] }
-        let phase = found[0] % bpb
+        let phase = down % bpb
         func db(_ v: Double) -> Double { 20 * log10(v + 1) }
         func lowMax(_ a: Int, _ b: Int) -> Double { var best = 0.0; var k = max(0, a); while k <= min(n - 1, b) { best = max(best, points[k].0); k += 1 }; return best }
         var bars: [Bar] = [], barBeat: [Int] = []
@@ -363,8 +451,6 @@ enum Sections {
             let nn = bars.count
             var i = nn > outroSearch ? nn - outroSearch : 1
             while i + outroSkip <= nn { let s = bandsAt(i - 1) - bandsAt(i); if s > best { best = s; outroStart = i }; i += 1 }
-            for x in [introEnd, outroStart] where x > 0 && startBars.allSatisfy({ abs($0 - x) > 1 }) { startBars.append(x) }
-            startBars.sort()
         }
         var named = name(bars, startBars, club: club)
         if introEnd > 0 || outroStart > 0 {

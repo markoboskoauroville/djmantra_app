@@ -8,7 +8,7 @@
 import AppKit
 import SwiftUI
 
-let VERSION = 18
+let VERSION = 19
 let APP_NAME = "DJ Mantra"
 
 @main
