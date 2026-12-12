@@ -54,6 +54,7 @@ enum Analysis {
         var hp1 = Biquad(high: 2500, sr: sr), hp2 = Biquad(high: 2500, sr: sr)
         var pl = 0.0, pm = 0.0, ph = 0.0, sum = 0.0
         var pos = 0.0, next = hop
+        var timbre = Timbre(sr: sr)
         func q(_ v: Double) -> UInt8 { UInt8(min(255, v * 255 + 0.5)) }
         while f.framePosition < f.length {
             do { try f.read(into: buf, frameCount: chunk) } catch { break }
@@ -65,6 +66,7 @@ enum Analysis {
                 x /= Double(ch)
                 let l = lp2.run(lp1.run(x)), m = bl2.run(bl1.run(bh2.run(bh1.run(x)))), h = hp2.run(hp1.run(x))
                 pl = max(pl, abs(l)); pm = max(pm, abs(m)); ph = max(ph, abs(h)); sum += x * x
+                timbre.push(Float(x))
                 pos += 1
                 if pos >= next {
                     low.append(q(pl)); mid.append(q(pm)); high.append(q(ph))
@@ -77,7 +79,7 @@ enum Analysis {
         var bpm: Double?, off: Double?
         if let k = known { bpm = k.bpm; off = k.offset } else { (bpm, off) = tempo(energy, hint: hint) }
         var secs: [Section] = []
-        if let b = bpm, let o = off { secs = Sections.find(wave, bpm: b, offset: o) }
+        if let b = bpm, let o = off { secs = Sections.find(wave, bpm: b, offset: o, timbre: timbre.frames, timbreRate: timbre.rate) }
         return AnalysisResult(wave: wave, bpm: bpm, offset: off, sections: secs)
     }
 

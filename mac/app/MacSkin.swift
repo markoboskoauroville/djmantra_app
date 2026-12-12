@@ -397,10 +397,24 @@ struct MPads: View {
                     .help("Quantize: loops and Set snap to the beat")
                 Button { d.toggleLoop() } label: { Image(systemName: "repeat").foregroundStyle(d.looping ? M.play : M.dim) }
                     .help("Loop \(beatsText(d.loopBeats)) beats")
+                if d.padMode == 1 {
+                    Menu {
+                        ForEach(Deck.sliceLengths, id: \.self) { b in Button(beatsText(b) + (b == 1 ? " beat" : " beats")) { d.setSliceBeats(b) } }
+                    } label: { Text(beatsText(d.sliceBeats)).font(.system(size: 13, weight: .semibold)).foregroundStyle(M.dim) }
+                        .menuStyle(.borderlessButton).fixedSize().help("Slice length in beats")
+                    Button { d.toggleSliceRepeat() } label: { Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(d.sliceRepeat ? M.play : M.dim) }
+                        .help("Slice repeat: the eight slices go round")
+                }
                 Spacer()
-                Text("SECTIONS").font(.system(size: 10, weight: .semibold)).foregroundStyle(M.faint)
+                Button { if d.sliceRepeat { d.toggleSliceRepeat() }; d.padMode = d.padMode == 1 ? 0 : 1 } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "square.grid.2x2.fill").foregroundStyle(d.padMode == 1 ? M.select : M.dim)
+                        Text(d.padMode == 1 ? "SLICE" : "SECTIONS").font(.system(size: 10, weight: .semibold)).foregroundStyle(d.padMode == 1 ? M.dim : M.faint)
+                    }
+                }.help("Pads: SECTIONS or SLICE")
             }
             .buttonStyle(.plain).font(.system(size: 13)).padding(.horizontal, 10).frame(height: 30)
+            if d.padMode == 1 { MSlicePads(d: d) } else {
             TimelineView(.periodic(from: .now, by: 0.2)) { _ in
                 let now = d.sectionIndex(d.time)
                 Grid(horizontalSpacing: 2, verticalSpacing: 2) {
@@ -417,8 +431,9 @@ struct MPads: View {
                     }
                 }
             }
+            }
             HStack {
-                Text(d.sections.count > 8 ? "\(d.sections.count) parts, 8 shown" : "\(d.sections.count) parts").font(.system(size: 11)).foregroundStyle(M.faint)
+                Text(d.padMode == 1 ? "8 slices of \(beatsText(d.sliceBeats)) \(d.sliceBeats == 1 ? "beat" : "beats")" : d.sections.count > 8 ? "\(d.sections.count) parts, 8 shown" : "\(d.sections.count) parts").font(.system(size: 11)).foregroundStyle(M.faint)
                 Spacer()
                 Text("Bank A").font(.system(size: 11)).foregroundStyle(M.dim)
             }

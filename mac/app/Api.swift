@@ -163,6 +163,12 @@ final class Api {
         case "play": d.play()
         case "pause": d.pause()
         case "toggle": d.togglePlay()
+        case "pads":
+            // {"mode": "slice" | "sections", "beats": 1, "repeat": true, "press": 3}
+            if let m = b["mode"] as? String { d.padMode = m == "slice" ? 1 : 0 }
+            if let x = num(b["beats"]) { d.setSliceBeats(x) }
+            if let r = b["repeat"] as? Bool, r != d.sliceRepeat { d.toggleSliceRepeat() }
+            if let i = (b["press"] as? NSNumber)?.intValue { d.slicePress(i) }
         case "seek":
             guard let t = num(b["time"]) else { return fail("time (seconds)") }
             d.seek(to: max(0, t))
@@ -230,7 +236,7 @@ final class Api {
             "duration": d.duration, "time": d.time, "playing": d.playing, "bpm": d.bpm ?? NSNull(), "beatOffset": d.beatOffset ?? NSNull(),
             "pitch": d.pitch, "range": d.range, "keyLock": d.keyLock, "synced": d.synced, "quantize": d.quantize,
             "volume": d.volume, "gain": d.gain, "low": d.low, "mid": d.mid, "high": d.high, "filter": d.filter,
-            "looping": d.looping, "loopBeats": d.loopBeats, "jumpBeats": d.jumpBeats,
+            "padMode": d.padMode == 1 ? "slice" : "sections", "sliceBeats": d.sliceBeats, "sliceRepeat": d.sliceRepeat, "slice": d.sliceNow()?.index ?? -1, "looping": d.looping, "loopBeats": d.loopBeats, "jumpBeats": d.jumpBeats,
             "cuePoints": d.cuePoints.map { v -> Any in if let v = v { return v } else { return NSNull() } }, "mixIn": d.cue, "analysing": d.analysing,
             "sections": d.sections.indices.map { i -> [String: Any] in ["start": d.sections[i].start, "name": d.sections[i].name, "label": d.sectionFull(i), "key": d.sections[i].key ?? NSNull()] },
             "key": d.key ?? NSNull(), "keyNow": d.keyNow ?? NSNull(), "keyShift": d.keyShift,

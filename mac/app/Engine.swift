@@ -103,6 +103,10 @@ final class Deck: ObservableObject, Identifiable {
     @Published var loopBeats: Double = 4
     @Published var looping = false
     @Published var quantize = true
+    /// the pads: 0 SECTIONS, 1 SLICE (v20); a slice's length in beats; REPEAT keeps the eight slices going round
+    @Published var padMode = 0
+    @Published var sliceBeats: Double = 4
+    @Published var sliceRepeat = false
     /// cue points 1-4 (the keys W E R T / O I U Y of djay's Default set), kept per track
     @Published var cuePoints: [Double?] = [nil, nil, nil, nil]
     @Published var key: String?                 // overall key of the song

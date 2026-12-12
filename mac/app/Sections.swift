@@ -132,28 +132,43 @@ enum Sections {
         return nov.map { $0 / (p + 1e-9) }
     }
 
-    static func beatsV4(_ points: [Bands], _ beats: [Double], _ bpb: Int) -> (downbeat: Int, starts: [Int]) {
-        let n = beats.count - 1
-        guard !points.isEmpty, n >= 16 * bpb else { return (0, []) }
-        // the three bands of every beat, log, each band to zero mean and unit spread, every beat to unit length
-        var f = [[Double]](repeating: [0, 0, 0], count: n)
-        for i in 0..<n { let b = logB(spanMean(points, beats[i], beats[i + 1])); f[i] = [b.0, b.1, b.2] }
-        for c in 0..<3 {
+    /// rows of features -> each column to zero mean and unit spread, each row to unit length -> the cosine self-similarity
+    static func selfSimilarity(_ f0: [[Double]]) -> [[Double]] {
+        var f = f0
+        let n = f.count, w = f.first?.count ?? 0
+        for c in 0..<w {
             var mean = 0.0
             for i in 0..<n { mean += f[i][c] }
-            mean /= Double(n)
+            mean /= Double(max(1, n))
             var v = 0.0
             for i in 0..<n { let d = f[i][c] - mean; v += d * d }
-            let sd = (v / Double(n)).squareRoot() + 1e-6
+            let sd = (v / Double(max(1, n))).squareRoot() + 1e-6
             for i in 0..<n { f[i][c] = (f[i][c] - mean) / sd }
         }
         for i in 0..<n {
-            let l = (f[i][0] * f[i][0] + f[i][1] * f[i][1] + f[i][2] * f[i][2]).squareRoot() + 1e-9
-            f[i] = [f[i][0] / l, f[i][1] / l, f[i][2] / l]
+            var l = 0.0
+            for c in 0..<w { l += f[i][c] * f[i][c] }
+            l = l.squareRoot() + 1e-9
+            for c in 0..<w { f[i][c] /= l }
         }
         var ssm = [[Double]](repeating: [Double](repeating: 0, count: n), count: n)
-        for i in 0..<n { for k in i..<n { let v = f[i][0] * f[k][0] + f[i][1] * f[k][1] + f[i][2] * f[k][2]; ssm[i][k] = v; ssm[k][i] = v } }
-        let a = checker95(ssm, 2 * bpb), b = checker95(ssm, 4 * bpb)
+        for i in 0..<n { for k in i..<n { var v = 0.0; for c in 0..<w { v += f[i][c] * f[k][c] }; ssm[i][k] = v; ssm[k][i] = v } }
+        return ssm
+    }
+
+    static func beatsV4(_ points: [Bands], _ beats: [Double], _ bpb: Int, _ mf: [[Double]] = []) -> (downbeat: Int, starts: [Int]) {
+        let n = beats.count - 1
+        guard !points.isEmpty, n >= 16 * bpb else { return (0, []) }
+        // the three bands of every beat (log) and, when the analysis made it, the timbre of every beat: one novelty from each
+        var f = [[Double]](repeating: [0, 0, 0], count: n)
+        for i in 0..<n { let b = logB(spanMean(points, beats[i], beats[i + 1])); f[i] = [b.0, b.1, b.2] }
+        let ssm = selfSimilarity(f)
+        var a = checker95(ssm, 2 * bpb), b = checker95(ssm, 4 * bpb)
+        if mf.count >= n {
+            let ssm2 = selfSimilarity(Array(mf.prefix(n)))
+            let a2 = checker95(ssm2, 2 * bpb), b2 = checker95(ssm2, 4 * bpb)
+            for i in 0..<n { a[i] = (a[i] + a2[i]) / 2; b[i] = (b[i] + b2[i]) / 2 }
+        }
         var loc = [Double](repeating: 0, count: n)
         for i in 0..<n { var m = 0.0; for k in max(0, i - 1)...min(n - 1, i + 1) { m = max(m, (a[k] + b[k]) / 2) }; loc[i] = m }
         // the downbeat: the phase whose 16 strongest bars carry most change
@@ -404,7 +419,7 @@ enum Sections {
 
     // MARK: the whole finder (analyseSections)
 
-    static func find(_ wave: Wave, bpm: Double, offset: Double, bpb: Int = 4) -> [Section] {
+    static func find(_ wave: Wave, bpm: Double, offset: Double, bpb: Int = 4, timbre: [[Float]] = [], timbreRate: Double = 0) -> [Section] {
         let fps = Wave.perSecond
         let n = wave.count
         guard n > 0, bpm > 0 else { return [] }
@@ -414,7 +429,20 @@ enum Sections {
         var t = offset.truncatingRemainder(dividingBy: l)
         let dur = Double(n) / fps
         while t < dur { beats.append(t * fps); t += l }
-        let (down, found) = beatsV4(points, beats, bpb)
+        // v20: the timbre of every beat (the mean of the MFCC frames whose middle falls inside it)
+        var mf: [[Double]] = []
+        if !timbre.isEmpty, timbreRate > 0, beats.count > 1 {
+            let last = timbre.count - 1
+            for i in 0..<(beats.count - 1) {
+                let t0 = beats[i] / fps, t1 = beats[i + 1] / fps
+                let a = max(0, min(last, Int((t0 * timbreRate - 0.5).rounded(.up)))), b = max(0, min(last, Int((t1 * timbreRate - 0.5).rounded(.up)) - 1))
+                var m = [Double](repeating: 0, count: timbre[0].count)
+                if b >= a { for k in a...b { for c in 0..<m.count { m[c] += Double(timbre[k][c]) } }; for c in 0..<m.count { m[c] /= Double(b - a + 1) } }
+                else { let k = max(0, min(last, Int(((t0 + t1) / 2 * timbreRate).rounded(.down)))); for c in 0..<m.count { m[c] = Double(timbre[k][c]) } }
+                mf.append(m)
+            }
+        }
+        let (down, found) = beatsV4(points, beats, bpb, mf)
         guard !found.isEmpty else { return [] }
         let phase = down % bpb
         func db(_ v: Double) -> Double { 20 * log10(v + 1) }
