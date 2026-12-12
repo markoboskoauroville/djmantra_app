@@ -527,7 +527,7 @@ struct MChannel: View {
             VStack(spacing: 2) {
                 Knob(value: $d.gain, label: "GAIN", tint: Color(hex: 0xE8C547), size: 28, text: KnobText.gain)
                 Knob(value: $d.high, label: "HIGH", tint: Color.white.opacity(0.75), size: 28, text: KnobText.eq)
-                Knob(value: $d.mid, label: "MID", tint: Color.white.opacity(0.75), size: 28, text: KnobText.eq)
+                Knob(value: $d.mid, label: "MID", tint: Color.white.opacity(0.75), size: 28, text: KnobText.mid)
                 Knob(value: $d.low, label: "LOW", tint: Color.white.opacity(0.75), size: 28, text: KnobText.eq)
                 Knob(value: $d.filter, label: "FILTER", tint: .cyan, size: 28, text: KnobText.filter)
             }

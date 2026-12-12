@@ -168,9 +168,11 @@ final class Deck: ObservableObject, Identifiable {
     func attach(to e: AVAudioEngine) {
         for n in [player, tp, eq, strip] as [AVAudioNode] { e.attach(n) }
         let b = eq.bands
-        // the crossovers of the Android deck EQ (stemeq.h: 246 Hz and 2484 Hz); MID in the middle of them (783 Hz, 3.3 octaves)
+        // the crossovers of the Android deck EQ (stemeq.h: 246 Hz and 2484 Hz); MID in the middle of them (783 Hz). v21 measured a
+        // MID 3.3 octaves wide at -96 dB taking the bass and the highs down 35-48 dB too, so MID is 1.6 octaves and stops at -26 dB
+        // (a DJM's EQ mode): 100 Hz and 6 kHz then move less than 2 dB. A true isolator comes with the Android StemEq port.
         b[0].filterType = .lowShelf; b[0].frequency = 246
-        b[1].filterType = .parametric; b[1].frequency = 783; b[1].bandwidth = 3.3
+        b[1].filterType = .parametric; b[1].frequency = 783; b[1].bandwidth = 1.6
         b[2].filterType = .highShelf; b[2].frequency = 2484
         b[3].filterType = .lowPass; b[3].frequency = 20000; b[3].bypass = true
         b[4].filterType = .highPass; b[4].frequency = 20; b[4].bypass = true
@@ -537,8 +539,9 @@ final class Deck: ObservableObject, Identifiable {
         return Float(max(-96, 30 * log10(2 * v)))
     }
 
+    static let midFloor: Float = -26
     func applyEQ() {
-        eq.bands[0].gain = Deck.db(low); eq.bands[1].gain = Deck.db(mid); eq.bands[2].gain = Deck.db(high)
+        eq.bands[0].gain = Deck.db(low); eq.bands[1].gain = max(Deck.midFloor, Deck.db(mid)); eq.bands[2].gain = Deck.db(high)
     }
 
     /// one knob filter: left = low-pass closing, right = high-pass opening, the middle does nothing
@@ -583,7 +586,8 @@ final class Meter {
     private var last = Date()
     /// the fader after the meter (strip volume x crossfader x gain): post-fader = measured x volume when the tap is before it
     var volume: Double = 1
-    var tapIsPostFader = false
+    /// measured on v21: a tap on the strip mixer's output already carries its outputVolume (volume 0 -> silence)
+    var tapIsPostFader = true
 
     func install(on node: AVAudioNode, bands: Bool) {
         node.removeTap(onBus: 0)

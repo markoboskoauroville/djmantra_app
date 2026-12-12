@@ -246,12 +246,14 @@ final class Api {
         ]
     }
 
-    /// the deck's level in dBFS: pre = after EQ and filter, post = what reaches the master (x fader, crossfader, gain)
+    /// the deck's level in dBFS after EQ, filter, fader, crossfader and gain (what reaches the master); low / high = the bands under
+    /// 246 Hz and over 2484 Hz; preRms = the same before the fader
     private func meterState(_ d: Deck) -> [String: Any] {
         let m = d.meter.read(), p = d.meter.post
         func r(_ x: Double) -> Double { (x * 10).rounded() / 10 }
+        let pre: Double = m.rms - Meter.db(d.meter.volume)
         return ["peak": r(m.peak), "rms": r(m.rms), "low": r(m.low), "high": r(m.high), "postRms": r(p.rms), "postPeak": r(p.peak),
-                "stripVolume": r(d.meter.volume * 1000) / 1000]
+                "preRms": r(pre), "stripVolume": r(d.meter.volume * 1000) / 1000]
     }
 
     private func state() -> [String: Any] {

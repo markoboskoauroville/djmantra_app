@@ -12,13 +12,15 @@ extension Deck {
     func sliceWindow(_ t: Double? = nil) -> (start: Double, len: Double)? {
         guard loaded, let bpm = bpm, bpm > 0 else { return nil }
         let off = beatOffset ?? 0, len = 60 / bpm * sliceBeats, now = t ?? time
-        let w = ((now - off) / (8 * len)).rounded(.down)
+        // + 1e-6: a seek lands exactly on a slice start and the division can come out a hair under it (v21 measured pad 6 pressed,
+        // slice 5 lit; pad 1 pressed, the window before lit)
+        let w = ((now - off) / (8 * len) + 1e-6).rounded(.down)
         return (off + w * 8 * len, len)
     }
     /// which of the eight slices plays now (0...7), and how far it is through it (0...1)
     func sliceNow() -> (index: Int, part: Double)? {
         guard let w = sliceWindow() else { return nil }
-        let x = (time - w.start) / w.len
+        let x = (time - w.start) / w.len + 1e-6
         let i = max(0, min(7, Int(x.rounded(.down))))
         return (i, max(0, min(1, x - Double(i))))
     }
