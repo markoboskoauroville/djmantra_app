@@ -829,10 +829,11 @@ struct MLibrary: View {
             MSourceIcons()
             MPlaylists().frame(width: 260)
             Rectangle().fill(M.line).frame(width: 1)
-            MTrackTable()
+            // v26: the table takes what is left and never pushes the Automix panel out of the window
+            MTrackTable().frame(minWidth: 0, maxWidth: .infinity).clipped()
             if am.panel {
                 Rectangle().fill(M.line).frame(width: 1)
-                MAutomixPanel().frame(width: 300)
+                MAutomixPanel().frame(width: 300).clipped()
             }
         }
         .frame(minHeight: 260)
