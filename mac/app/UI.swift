@@ -582,10 +582,6 @@ enum KnobText {
         if db <= -90 { return "KILL" }
         return String(format: "%+.0f dB", Double(db))
     }
-    static func mid(_ v: Double) -> String {
-        let db = max(Double(Deck.midFloor), Double(Deck.db(v)))
-        return String(format: "%+.0f dB", db)
-    }
     static func gain(_ v: Double) -> String { String(format: "%+.1f dB", (v - 0.5) * 24) }
     static func filter(_ v: Double) -> String {
         if let f = Deck.filterCut(v) { return (f.lowPass ? "LP " : "HP ") + hz(f.hz) }

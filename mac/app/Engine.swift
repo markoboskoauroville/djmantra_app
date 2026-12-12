@@ -103,6 +103,13 @@ final class Deck: ObservableObject, Identifiable {
     let player = AVAudioPlayerNode()
     let tp = AVAudioUnitTimePitch()
     let eq = AVAudioUnitEQ(numberOfBands: 5)
+    /// v23: the three bands as an isolator, as the Android deck EQ splits them (stemeq.h, crossovers 246 Hz and 2484 Hz): three
+    /// paths in parallel, each a Linkwitz-Riley band (two Butterworth filters in a row, 24 dB an octave) with its own gain, summed
+    /// in the channel strip. Killing LOW leaves the vocals alone (v21/v22 with shelves: a LOW kill took 783 Hz down 28 dB).
+    let bandLow = AVAudioUnitEQ(numberOfBands: 2)
+    let bandMid = AVAudioUnitEQ(numberOfBands: 4)
+    let bandHigh = AVAudioUnitEQ(numberOfBands: 2)
+    static let lowHz: Float = 246, highHz: Float = 2484
     let strip = AVAudioMixerNode()
     /// the deck's level after EQ and filter (pre-fader), with a low and a high band, measured on the EQ's output
     let meter = Meter()
@@ -166,21 +173,23 @@ final class Deck: ObservableObject, Identifiable {
     var speed: Double { 1 + pitch / 100 }
 
     func attach(to e: AVAudioEngine) {
-        for n in [player, tp, eq, strip] as [AVAudioNode] { e.attach(n) }
+        for n in [player, tp, eq, bandLow, bandMid, bandHigh, strip] as [AVAudioNode] { e.attach(n) }
         let b = eq.bands
-        // the crossovers of the Android deck EQ (stemeq.h: 246 Hz and 2484 Hz); MID in the middle of them (783 Hz). v21 measured a
-        // MID 3.3 octaves wide at -96 dB taking the bass and the highs down 35-48 dB too, so MID is 1.6 octaves and stops at -26 dB
-        // (a DJM's EQ mode): 100 Hz and 6 kHz then move less than 2 dB. A true isolator comes with the Android StemEq port.
-        b[0].filterType = .lowShelf; b[0].frequency = 246
-        b[1].filterType = .parametric; b[1].frequency = 783; b[1].bandwidth = 1.6
-        b[2].filterType = .highShelf; b[2].frequency = 2484
+        // eq carries only the FILTER knob now (bands 3 and 4); bands 0-2 stay out
+        for x in b.prefix(3) { x.bypass = true; x.gain = 0 }
         b[3].filterType = .lowPass; b[3].frequency = 20000; b[3].bypass = true
         b[4].filterType = .highPass; b[4].frequency = 20; b[4].bypass = true
-        for x in b.prefix(3) { x.bypass = false; x.gain = 0 }
+        func set(_ u: AVAudioUnitEQ, _ i: Int, _ t: AVAudioUnitEQFilterType, _ f: Float) {
+            u.bands[i].filterType = t; u.bands[i].frequency = f; u.bands[i].bypass = false
+        }
+        set(bandLow, 0, .lowPass, Deck.lowHz); set(bandLow, 1, .lowPass, Deck.lowHz)
+        set(bandMid, 0, .highPass, Deck.lowHz); set(bandMid, 1, .highPass, Deck.lowHz)
+        set(bandMid, 2, .lowPass, Deck.highHz); set(bandMid, 3, .lowPass, Deck.highHz)
+        set(bandHigh, 0, .highPass, Deck.highHz); set(bandHigh, 1, .highPass, Deck.highHz)
         let fmt = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 2)
         e.connect(player, to: tp, format: fmt)
         e.connect(tp, to: eq, format: fmt)
-        e.connect(eq, to: strip, format: fmt)
+        wireBands(e, fmt)
         e.connect(strip, to: e.mainMixerNode, format: nil)
         meter.install(on: strip, bands: true)
         applyGain(); applyRate()
@@ -212,8 +221,9 @@ final class Deck: ObservableObject, Identifiable {
             let eng = DJEngine.shared.engine
             // the chain carries the file's own format; the main mixer converts to the output device
             let ff = f.processingFormat
-            for n in [player, tp, eq] as [AVAudioNode] { eng.disconnectNodeOutput(n) }
-            eng.connect(player, to: tp, format: ff); eng.connect(tp, to: eq, format: ff); eng.connect(eq, to: strip, format: ff)
+            for n in [player, tp, eq, bandLow, bandMid, bandHigh] as [AVAudioNode] { eng.disconnectNodeOutput(n) }
+            eng.connect(player, to: tp, format: ff); eng.connect(tp, to: eq, format: ff)
+            wireBands(eng, ff)
             url = u; duration = Double(frames) / sr; startFrame = 0; pausedFrame = 0; cue = 0
             title = t ?? u.deletingPathExtension().lastPathComponent; artist = a ?? ""
             if t == nil || t == u.deletingPathExtension().lastPathComponent {
@@ -539,9 +549,17 @@ final class Deck: ObservableObject, Identifiable {
         return Float(max(-96, 30 * log10(2 * v)))
     }
 
-    static let midFloor: Float = -26
     func applyEQ() {
-        eq.bands[0].gain = Deck.db(low); eq.bands[1].gain = max(Deck.midFloor, Deck.db(mid)); eq.bands[2].gain = Deck.db(high)
+        bandLow.globalGain = Deck.db(low); bandMid.globalGain = Deck.db(mid); bandHigh.globalGain = Deck.db(high)
+    }
+    /// eq -> the three band paths -> the strip's inputs 0, 1, 2
+    func wireBands(_ e: AVAudioEngine, _ f: AVAudioFormat?) {
+        let points: [AVAudioConnectionPoint] = [AVAudioConnectionPoint(node: bandLow, bus: 0), AVAudioConnectionPoint(node: bandMid, bus: 0),
+                                                AVAudioConnectionPoint(node: bandHigh, bus: 0)]
+        e.connect(eq, to: points, fromBus: 0, format: f)
+        e.connect(bandLow, to: strip, fromBus: 0, toBus: 0, format: f)
+        e.connect(bandMid, to: strip, fromBus: 0, toBus: 1, format: f)
+        e.connect(bandHigh, to: strip, fromBus: 0, toBus: 2, format: f)
     }
 
     /// one knob filter: left = low-pass closing, right = high-pass opening, the middle does nothing
