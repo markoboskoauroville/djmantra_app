@@ -525,11 +525,26 @@ struct MChannel: View {
         HStack(alignment: .bottom, spacing: 3) {
             if d.id == 1 { meter; fader }
             VStack(spacing: 2) {
-                Knob(value: $d.gain, label: "GAIN", tint: Color(hex: 0xE8C547), size: 28, text: KnobText.gain)
-                Knob(value: $d.high, label: "HIGH", tint: Color.white.opacity(0.75), size: 28, text: KnobText.eq)
-                Knob(value: $d.mid, label: "MID", tint: Color.white.opacity(0.75), size: 28, text: KnobText.eq)
-                Knob(value: $d.low, label: "LOW", tint: Color.white.opacity(0.75), size: 28, text: KnobText.eq)
-                Knob(value: $d.filter, label: "FILTER", tint: .cyan, size: 28, text: KnobText.filter)
+                MNeuralButton(d: d)
+                Knob(value: $d.gain, label: "GAIN", tint: Color(hex: 0xE8C547), size: 26, text: KnobText.gain)
+                if d.neural {
+                    // djay's Neural Mix column: FILTER, then VOCALS, HARM., DRUMS (SHIFT + drag: the EQ band under it)
+                    Knob(value: $d.filter, label: "FILTER", tint: .cyan, size: 26, text: KnobText.filter)
+                    Knob(value: $d.vocals, label: "VOCALS", tint: Color(hex: 0xF0457A), center: false, size: 26, text: KnobStem.text, rest: 1,
+                         alt: $d.mid, altLabel: "MID", altText: KnobText.eq)
+                    Knob(value: $d.harmonies, label: "HARM.", tint: Color(hex: 0x3B82F6), center: false, size: 26, text: KnobStem.text, rest: 1,
+                         alt: $d.high, altLabel: "HIGH", altText: KnobText.eq)
+                    Knob(value: $d.drums, label: "DRUMS", tint: Color(hex: 0xF5A23A), center: false, size: 26, text: KnobStem.text, rest: 1,
+                         alt: $d.low, altLabel: "LOW", altText: KnobText.eq)
+                } else {
+                    Knob(value: $d.high, label: "HIGH", tint: Color.white.opacity(0.75), size: 26, text: KnobText.eq,
+                         alt: $d.harmonies, altLabel: "HARM.", altText: KnobStem.text, altRest: 1)
+                    Knob(value: $d.mid, label: "MID", tint: Color.white.opacity(0.75), size: 26, text: KnobText.eq,
+                         alt: $d.vocals, altLabel: "VOCALS", altText: KnobStem.text, altRest: 1)
+                    Knob(value: $d.low, label: "LOW", tint: Color.white.opacity(0.75), size: 26, text: KnobText.eq,
+                         alt: $d.drums, altLabel: "DRUMS", altText: KnobStem.text, altRest: 1)
+                    Knob(value: $d.filter, label: "FILTER", tint: .cyan, size: 26, text: KnobText.filter)
+                }
             }
             .frame(width: 44)
             if d.id == 0 { fader; meter }
@@ -538,6 +553,29 @@ struct MChannel: View {
     }
     var fader: some View { VFader(value: $d.volume, tint: M.play, center: false, inverted: false).frame(width: 14, height: 120) }
     var meter: some View { LevelMeter { d.meter.post }.frame(height: 120) }
+}
+
+/// djay's "N ▾": the knobs' mode (EQ or Neural Mix) and Neural Mix Solo
+struct MNeuralButton: View {
+    @ObservedObject var d: Deck
+    var body: some View {
+        Menu {
+            Button((d.neural ? "" : "✓ ") + "EQ: HIGH / MID / LOW") { d.neural = false }
+            Button((d.neural ? "✓ " : "") + "Neural Mix: VOCALS / HARM. / DRUMS") { d.neural = true }
+            Divider()
+            Button((d.solo == "vocals" ? "✓ " : "") + "Neural Mix Solo: Vocals") { d.soloStem("vocals") }
+            Button((d.solo == "harmonies" ? "✓ " : "") + "Neural Mix Solo: Harmonies") { d.soloStem("harmonies") }
+            Button((d.solo == "drums" ? "✓ " : "") + "Neural Mix Solo: Drums") { d.soloStem("drums") }
+            Button("All stems back") { d.soloStem("none") }
+        } label: {
+            Text("N").font(.system(size: 11, weight: .heavy))
+                .foregroundStyle(d.neural ? Color.black : Color.white.opacity(0.8))
+                .frame(width: 30, height: 15)
+                .background(RoundedRectangle(cornerRadius: 3).fill(d.neural ? Color(hex: 0xE8C547) : Color.white.opacity(0.12)))
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .help("N: the knobs turn the EQ or Neural Mix (vocals, harmonies, drums). SHIFT + drag a knob turns the other set.")
+    }
 }
 
 // MARK: transport

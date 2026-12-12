@@ -106,6 +106,14 @@ final class Deck: ObservableObject, Identifiable {
     /// v23: the three bands as an isolator, as the Android deck EQ splits them (stemeq.h, crossovers 246 Hz and 2484 Hz): three
     /// paths in parallel, each a Linkwitz-Riley band (two Butterworth filters in a row, 24 dB an octave) with its own gain, summed
     /// in the channel strip. Killing LOW leaves the vocals alone (v21/v22 with shelves: a LOW kill took 783 Hz down 28 dB).
+    /// v24: Neural Mix (NeuralMix.swift), between the time-pitch unit and the EQ
+    var stemUnit: AVAudioUnitEffect?
+    /// N: the three knobs turn VOCALS / HARM. / DRUMS instead of HIGH / MID / LOW (SHIFT turns the other set, as on Android)
+    @Published var neural = UserDefaults.standard.bool(forKey: "neuralMix") { didSet { UserDefaults.standard.set(neural, forKey: "neuralMix") } }
+    @Published var vocals: Double = 1 { didSet { applyStems() } }
+    @Published var harmonies: Double = 1 { didSet { applyStems() } }
+    @Published var drums: Double = 1 { didSet { applyStems() } }
+    @Published var solo = ""
     let bandLow = AVAudioUnitEQ(numberOfBands: 2)
     let bandMid = AVAudioUnitEQ(numberOfBands: 4)
     let bandHigh = AVAudioUnitEQ(numberOfBands: 2)
@@ -173,7 +181,10 @@ final class Deck: ObservableObject, Identifiable {
     var speed: Double { 1 + pitch / 100 }
 
     func attach(to e: AVAudioEngine) {
+        StemAU.register()
+        stemUnit = AVAudioUnitEffect(audioComponentDescription: StemAU.desc)
         for n in [player, tp, eq, bandLow, bandMid, bandHigh, strip] as [AVAudioNode] { e.attach(n) }
+        if let s = stemUnit { e.attach(s) }
         let b = eq.bands
         // eq carries only the FILTER knob now (bands 3 and 4); bands 0-2 stay out
         for x in b.prefix(3) { x.bypass = true; x.gain = 0 }
@@ -188,7 +199,7 @@ final class Deck: ObservableObject, Identifiable {
         set(bandHigh, 0, .highPass, Deck.highHz); set(bandHigh, 1, .highPass, Deck.highHz)
         let fmt = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 2)
         e.connect(player, to: tp, format: fmt)
-        e.connect(tp, to: eq, format: fmt)
+        wireStem(e, fmt)
         wireBands(e, fmt)
         e.connect(strip, to: e.mainMixerNode, format: nil)
         meter.install(on: strip, bands: true)
@@ -222,7 +233,9 @@ final class Deck: ObservableObject, Identifiable {
             // the chain carries the file's own format; the main mixer converts to the output device
             let ff = f.processingFormat
             for n in [player, tp, eq, bandLow, bandMid, bandHigh] as [AVAudioNode] { eng.disconnectNodeOutput(n) }
-            eng.connect(player, to: tp, format: ff); eng.connect(tp, to: eq, format: ff)
+            if let s = stemUnit { eng.disconnectNodeOutput(s) }
+            eng.connect(player, to: tp, format: ff)
+            wireStem(eng, ff)
             wireBands(eng, ff)
             url = u; duration = Double(frames) / sr; startFrame = 0; pausedFrame = 0; cue = 0
             title = t ?? u.deletingPathExtension().lastPathComponent; artist = a ?? ""
@@ -412,7 +425,7 @@ final class Deck: ObservableObject, Identifiable {
         else { stash[name] = self[keyPath: kp]; self[keyPath: kp] = 0 }
     }
     func tempoStep(_ d: Double) { pitch = max(-range, min(range, pitch + d)); synced = false }
-    func resetSliders() { low = 0.5; mid = 0.5; high = 0.5; filter = 0.5; gain = 0.5; pitch = 0; synced = false }
+    func resetSliders() { low = 0.5; mid = 0.5; high = 0.5; filter = 0.5; gain = 0.5; pitch = 0; synced = false; vocals = 1; harmonies = 1; drums = 1; solo = "" }
 
     /// ⌥⌘2: tap the beat, the tempo follows after three taps
     func tap() {
@@ -552,6 +565,10 @@ final class Deck: ObservableObject, Identifiable {
     func applyEQ() {
         bandLow.globalGain = Deck.db(low); bandMid.globalGain = Deck.db(mid); bandHigh.globalGain = Deck.db(high)
     }
+    /// tp -> Neural Mix -> eq (straight tp -> eq when the unit could not be made)
+    func wireStem(_ e: AVAudioEngine, _ f: AVAudioFormat?) {
+        if let s = stemUnit { e.connect(tp, to: s, format: f); e.connect(s, to: eq, format: f) } else { e.connect(tp, to: eq, format: f) }
+    }
     /// eq -> the three band paths -> the strip's inputs 0, 1, 2
     func wireBands(_ e: AVAudioEngine, _ f: AVAudioFormat?) {
         let points: [AVAudioConnectionPoint] = [AVAudioConnectionPoint(node: bandLow, bus: 0), AVAudioConnectionPoint(node: bandMid, bus: 0),
@@ -601,6 +618,9 @@ final class Meter {
     private let lock = NSLock()
     private var peakLin: Double = 0, rmsLin: Double = 0, lowLin: Double = 0, highLin: Double = 0
     private var lpState: Float = 0, hpPrev: Float = 0, hpState: Float = 0
+    /// v24: the vocal band (150 Hz - 7 kHz) of the middle (L+R)/2 and of the sides (L-R)/2, to measure Neural Mix
+    private var cHp: Float = 0, cHpX: Float = 0, cLp: Float = 0, sHp: Float = 0, sHpX: Float = 0, sLp: Float = 0
+    private var centreLin: Double = 0, sideLin: Double = 0
     private var last = Date()
     /// the fader after the meter (strip volume x crossfader x gain): post-fader = measured x volume when the tap is before it
     var volume: Double = 1
@@ -618,7 +638,8 @@ final class Meter {
         guard n > 0, chans > 0 else { return }
         let sr = Float(buf.format.sampleRate)
         let aL: Float = 1 - exp(-2 * Float.pi * 246 / sr), aH: Float = exp(-2 * Float.pi * 2484 / sr)
-        var pk: Float = 0, sq: Double = 0, lq: Double = 0, hq: Double = 0
+        var pk: Float = 0, sq: Double = 0, lq: Double = 0, hq: Double = 0, cq: Double = 0, sq2: Double = 0
+        let a150: Float = exp(-2 * Float.pi * 150 / sr), a7k: Float = 1 - exp(-2 * Float.pi * 7000 / sr)
         var lp = lpState, hp = hpState, hpx = hpPrev
         let p0 = ch[0], p1 = ch[chans > 1 ? 1 : 0]
         for i in 0..<n {
@@ -629,6 +650,9 @@ final class Meter {
             if bands {
                 lp += aL * (x - lp); lq += Double(lp * lp)
                 hp = aH * (hp + x - hpx); hpx = x; hq += Double(hp * hp)
+                let side: Float = (p0[i] - p1[i]) * 0.5
+                cHp = a150 * (cHp + x - cHpX); cHpX = x; cLp += a7k * (cHp - cLp); cq += Double(cLp * cLp)
+                sHp = a150 * (sHp + side - sHpX); sHpX = side; sLp += a7k * (sHp - sLp); sq2 += Double(sLp * sLp)
             }
         }
         lpState = lp; hpState = hp; hpPrev = hpx
@@ -638,6 +662,7 @@ final class Meter {
         let fall = pow(10, -20 * min(1, dt) / 20)     // 20 dB a second
         peakLin = max(Double(pk), peakLin * fall); rmsLin = max(rms, rmsLin * fall)
         lowLin = max(lr, lowLin * fall); highLin = max(hr, highLin * fall)
+        centreLin = max(sqrt(cq / Double(n)), centreLin * fall); sideLin = max(sqrt(sq2 / Double(n)), sideLin * fall)
         lock.unlock()
     }
 
@@ -649,6 +674,13 @@ final class Meter {
         let dt = Date().timeIntervalSince(last)
         let fall = dt > 0.15 ? pow(10, -20 * min(6, dt) / 20) : 1
         return (Meter.db(peakLin * fall), Meter.db(rmsLin * fall), Meter.db(lowLin * fall), Meter.db(highLin * fall))
+    }
+    /// the vocal band of the middle and of the sides (dBFS)
+    func vocalBand() -> (centre: Double, side: Double) {
+        lock.lock(); defer { lock.unlock() }
+        let dt = Date().timeIntervalSince(last)
+        let fall = dt > 0.15 ? pow(10, -20 * min(6, dt) / 20) : 1
+        return (Meter.db(centreLin * fall), Meter.db(sideLin * fall))
     }
     /// for the meter beside the fader: what reaches the master from this deck
     var post: (rms: Double, peak: Double) {

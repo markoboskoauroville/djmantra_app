@@ -186,6 +186,11 @@ final class Api {
                 case "mid": if let x = num(v) { d.mid = clamp(x); done.append(k) }
                 case "high": if let x = num(v) { d.high = clamp(x); done.append(k) }
                 case "filter": if let x = num(v) { d.filter = clamp(x); done.append(k) }
+                case "vocals": if let x = num(v) { d.vocals = clamp(x); done.append(k) }
+                case "harmonies": if let x = num(v) { d.harmonies = clamp(x); done.append(k) }
+                case "drums": if let x = num(v) { d.drums = clamp(x); done.append(k) }
+                case "neural": if let x = v as? Bool { d.neural = x; done.append(k) }
+                case "solo": if let x = v as? String { d.soloStem(x); done.append(k) }
                 case "pitch": if let x = num(v) { d.pitch = max(-d.range, min(d.range, x)); d.synced = false; done.append(k) }
                 case "range": if let x = num(v), [8, 16, 50].contains(Int(x)) { d.range = x; done.append(k) }
                 case "keyLock": if let x = v as? Bool { d.keyLock = x; done.append(k) }
@@ -243,6 +248,8 @@ final class Api {
             "key": d.key ?? NSNull(), "keyNow": d.keyNow ?? NSNull(), "keyShift": d.keyShift,
             "section": d.sectionIndex(d.time).map { d.sections[$0].name } ?? NSNull(),
             "meter": meterState(d),
+            "neural": ["on": d.neural, "vocals": d.vocals, "harmonies": d.harmonies, "drums": d.drums, "solo": d.solo, "active": d.stemActive,
+                       "unit": d.stemUnit != nil] as [String: Any],
         ]
     }
 
@@ -252,8 +259,9 @@ final class Api {
         let m = d.meter.read(), p = d.meter.post
         func r(_ x: Double) -> Double { (x * 10).rounded() / 10 }
         let pre: Double = m.rms - Meter.db(d.meter.volume)
+        let vb = d.meter.vocalBand()
         return ["peak": r(m.peak), "rms": r(m.rms), "low": r(m.low), "high": r(m.high), "postRms": r(p.rms), "postPeak": r(p.peak),
-                "preRms": r(pre), "stripVolume": r(d.meter.volume * 1000) / 1000]
+                "preRms": r(pre), "stripVolume": r(d.meter.volume * 1000) / 1000, "centreVocal": r(vb.centre), "sideVocal": r(vb.side)]
     }
 
     private func state() -> [String: Any] {
@@ -304,7 +312,7 @@ final class Api {
         "POST /deck/{n}/play | pause | toggle": "transport",
         "POST /deck/{n}/seek": "{time}  seconds",
         "POST /deck/{n}/section": "{index} jump to a section start",
-        "POST /deck/{n}/set": "{volume,gain,low,mid,high,filter: 0-1, pitch: percent, range: 8|16|50, keyLock, quantize, loopBeats, jumpBeats, bpm, sync: bool, loop: bool}",
+        "POST /deck/{n}/set": "{volume,gain,low,mid,high,filter,vocals,harmonies,drums: 0-1, neural: bool, solo: vocals|harmonies|drums|none, pitch: percent, range: 8|16|50, keyLock, quantize, loopBeats, jumpBeats, bpm, sync: bool, loop: bool}",
         "POST /deck/{n}/{action}": "any name of GET /actions",
         "POST /do": "{action, deck?}  deck 0 or 1 for deck actions, none for mixer actions",
         "POST /key": "{key, mods}  press a djay Default shortcut",

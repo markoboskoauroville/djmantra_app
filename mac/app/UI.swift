@@ -540,28 +540,47 @@ struct Knob: View {
     /// the value as text ("-12 dB", "KILL", "LP 800 Hz"); shown in place of the label while the knob is away from home (as the
     /// Android knob's caption shows "LOW −12 dB" while there is a cut)
     var text: ((Double) -> String)? = nil
+    /// where a double click brings it (nil: the middle, or 85 % when not centred); the stem knobs rest at the top (1)
+    var rest: Double? = nil
+    /// SHIFT + drag turns this other control instead (Android V63: SHIFT turns the other mode's knobs)
+    var alt: Binding<Double>? = nil
+    var altLabel = ""
+    var altText: ((Double) -> String)? = nil
+    var altRest: Double = 0.5
     @State private var start: Double?
-    var home: Double { center ? 0.5 : 0.85 }
+    @State private var usingAlt = false
+    var home: Double { rest ?? (center ? 0.5 : 0.85) }
     var body: some View {
         VStack(spacing: 2) {
             ZStack {
                 Circle().fill(Color(white: 0.12)).overlay(Circle().stroke(Color.white.opacity(0.1)))
                 arc.stroke(tint, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                 Rectangle().fill(Color.white).frame(width: 2, height: size * 0.27).offset(y: -size * 0.27).rotationEffect(.degrees(-135 + 270 * value))
+                if let a = alt, abs(a.wrappedValue - altRest) > 0.004 {
+                    // the other set is away from home: a small dot on the ring where it stands
+                    Circle().fill(Color.orange).frame(width: 4, height: 4).offset(y: -size / 2 + 2).rotationEffect(.degrees(-135 + 270 * a.wrappedValue))
+                }
             }
             .frame(width: size, height: size)
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).onChanged { v in
-                if start == nil { start = value }
-                value = max(0, min(1, (start ?? 0) - Double(v.translation.height) / 160))
-            }.onEnded { _ in start = nil })
-            .simultaneousGesture(TapGesture(count: 2).onEnded { value = home })
+                if start == nil {
+                    usingAlt = alt != nil && NSEvent.modifierFlags.contains(.shift)
+                    start = usingAlt ? (alt?.wrappedValue ?? 0) : value
+                }
+                let nv = max(0, min(1, (start ?? 0) - Double(v.translation.height) / 160))
+                if usingAlt { alt?.wrappedValue = nv } else { value = nv }
+            }.onEnded { _ in start = nil; usingAlt = false })
+            .simultaneousGesture(TapGesture(count: 2).onEnded {
+                if NSEvent.modifierFlags.contains(.shift), let a = alt { a.wrappedValue = altRest } else { value = home }
+            })
             Text(caption).font(.system(size: 8, weight: .bold).monospacedDigit()).lineLimit(1).fixedSize()
-                .foregroundStyle(abs(value - home) > 0.004 && text != nil ? AnyShapeStyle(tint) : AnyShapeStyle(.secondary))
+                .foregroundStyle(usingAlt ? AnyShapeStyle(Color.orange) : (abs(value - home) > 0.004 && text != nil ? AnyShapeStyle(tint) : AnyShapeStyle(.secondary)))
         }
-        .help("\(label): drag up or down; double click: back to the middle")
+        .help(alt == nil ? "\(label): drag up or down; double click: back home" : "\(label): drag up or down; SHIFT + drag: \(altLabel); double click: back home")
     }
     var caption: String {
+        if usingAlt, let a = alt { return altLabel + " " + (altText?(a.wrappedValue) ?? "") }
         guard let f = text, abs(value - home) > 0.004 || start != nil else { return label }
         return f(value)
     }
