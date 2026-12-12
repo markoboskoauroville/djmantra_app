@@ -9,6 +9,11 @@ final class DJEngine: ObservableObject {
     let engine = AVAudioEngine()
     let decks: [Deck]
     @Published var crossfader: Double = 0.5 { didSet { applyCrossfader() } }
+    /// the crossfader's curve: 0 = MIX (both full in the middle, a smooth fade over the outer half), 1 = CUT (the far side
+    /// stays full until the last few percent: scratching), 2 = DIP (constant power, both -3 dB in the middle)
+    @Published var xCurve: Int = UserDefaults.standard.integer(forKey: "xCurve") { didSet { UserDefaults.standard.set(xCurve, forKey: "xCurve"); applyCrossfader() } }
+    /// the master output level (dBFS), measured on the main mixer
+    let masterMeter = Meter()
     @Published var master: Double = 0.85 { didSet { engine.mainMixerNode.outputVolume = Float(master) } }
     @Published var status = ""
 
@@ -17,6 +22,7 @@ final class DJEngine: ObservableObject {
         for d in decks { d.attach(to: engine) }
         engine.mainMixerNode.outputVolume = Float(master)
         applyCrossfader()
+        masterMeter.install(on: engine.mainMixerNode, bands: false)
         do { try engine.start() } catch { status = "Audio could not start: \(error.localizedDescription)" }
         NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
             // the output device changed (headphones, interface): start again where we were
@@ -28,11 +34,24 @@ final class DJEngine: ObservableObject {
 
     /// Crossfader: both full in the middle, the far side fades out over the outer half (a mixing curve, not a cut).
     func applyCrossfader() {
-        let x = crossfader
-        let a = x <= 0.5 ? 1.0 : cos((x - 0.5) * .pi)
-        let b = x >= 0.5 ? 1.0 : cos((0.5 - x) * .pi)
-        decks[0].xfade = a; decks[1].xfade = b
+        let g = DJEngine.curve(crossfader, xCurve)
+        decks[0].xfade = g.a; decks[1].xfade = g.b
     }
+    static func curve(_ x: Double, _ kind: Int) -> (a: Double, b: Double) {
+        switch kind {
+        case 1:
+            let a: Double = x <= 0.94 ? 1 : max(0, (1 - x) / 0.06)
+            let b: Double = x >= 0.06 ? 1 : max(0, x / 0.06)
+            return (a, b)
+        case 2:
+            return (cos(x * .pi / 2), sin(x * .pi / 2))
+        default:
+            let a: Double = x <= 0.5 ? 1 : cos((x - 0.5) * .pi)
+            let b: Double = x >= 0.5 ? 1 : cos((0.5 - x) * .pi)
+            return (a, b)
+        }
+    }
+    static let curveNames = ["MIX", "CUT", "DIP"]
 
     func other(_ d: Deck) -> Deck { decks[d.id == 0 ? 1 : 0] }
 
@@ -85,6 +104,8 @@ final class Deck: ObservableObject, Identifiable {
     let tp = AVAudioUnitTimePitch()
     let eq = AVAudioUnitEQ(numberOfBands: 5)
     let strip = AVAudioMixerNode()
+    /// the deck's level after EQ and filter (pre-fader), with a low and a high band, measured on the EQ's output
+    let meter = Meter()
 
     @Published var loaded = false
     @Published var title = "Load a track"
@@ -147,9 +168,10 @@ final class Deck: ObservableObject, Identifiable {
     func attach(to e: AVAudioEngine) {
         for n in [player, tp, eq, strip] as [AVAudioNode] { e.attach(n) }
         let b = eq.bands
-        b[0].filterType = .lowShelf; b[0].frequency = 120
-        b[1].filterType = .parametric; b[1].frequency = 1000; b[1].bandwidth = 1.5
-        b[2].filterType = .highShelf; b[2].frequency = 6000
+        // the crossovers of the Android deck EQ (stemeq.h: 246 Hz and 2484 Hz); MID in the middle of them (783 Hz, 3.3 octaves)
+        b[0].filterType = .lowShelf; b[0].frequency = 246
+        b[1].filterType = .parametric; b[1].frequency = 783; b[1].bandwidth = 3.3
+        b[2].filterType = .highShelf; b[2].frequency = 2484
         b[3].filterType = .lowPass; b[3].frequency = 20000; b[3].bypass = true
         b[4].filterType = .highPass; b[4].frequency = 20; b[4].bypass = true
         for x in b.prefix(3) { x.bypass = false; x.gain = 0 }
@@ -158,6 +180,7 @@ final class Deck: ObservableObject, Identifiable {
         e.connect(tp, to: eq, format: fmt)
         e.connect(eq, to: strip, format: fmt)
         e.connect(strip, to: e.mainMixerNode, format: nil)
+        meter.install(on: strip, bands: true)
         applyGain(); applyRate()
     }
 
@@ -501,13 +524,17 @@ final class Deck: ObservableObject, Identifiable {
         tp.pitch = (keyLock ? 0 : Float(1200 * log2(r))) + Float(keyShift * 100)
     }
 
-    func applyGain() { strip.outputVolume = Float(volume * xfade * pow(10, (gain - 0.5) * 24 / 20)) }
+    func applyGain() {
+        let v = Float(volume * xfade * pow(10, (gain - 0.5) * 24 / 20))
+        strip.outputVolume = v; meter.volume = Double(v)
+    }
 
-    /// knob 0...1, middle = flat; left of the middle cuts down to a kill (-40 dB), right boosts up to +6 dB
+    /// knob 0...1, middle = flat; right boosts up to +6 dB; left cuts as the Android EQ knob measures (docs/EQ_FILTER_VS_DJM.md:
+    /// 20 % = -12 dB, 10 % = -20 dB), the linear gain (2v)^1.5, and the far left is a full kill (-96 dB, the most the EQ unit takes)
     static func db(_ v: Double) -> Float {
         if v >= 0.5 { return Float((v - 0.5) * 12) }
-        let k = (0.5 - v) / 0.5
-        return Float(-40 * pow(k, 1.6))
+        if v < 0.012 { return -96 }
+        return Float(max(-96, 30 * log10(2 * v)))
     }
 
     func applyEQ() {
@@ -517,13 +544,16 @@ final class Deck: ObservableObject, Identifiable {
     /// one knob filter: left = low-pass closing, right = high-pass opening, the middle does nothing
     func applyFilter() {
         let lp = eq.bands[3], hp = eq.bands[4]
-        if filter < 0.47 {
-            let k = (0.47 - filter) / 0.47
-            lp.bypass = false; lp.frequency = Float(20000 * pow(150.0 / 20000.0, k)); hp.bypass = true
-        } else if filter > 0.53 {
-            let k = (filter - 0.53) / 0.47
-            hp.bypass = false; hp.frequency = Float(20 * pow(6000.0 / 20.0, k)); lp.bypass = true
+        if let f = Deck.filterCut(filter) {
+            if f.lowPass { lp.bypass = false; lp.frequency = Float(f.hz); hp.bypass = true }
+            else { hp.bypass = false; hp.frequency = Float(f.hz); lp.bypass = true }
         } else { lp.bypass = true; hp.bypass = true }
+    }
+    /// the filter knob's cut: left of the middle a low-pass closing from 20 kHz to 150 Hz, right a high-pass opening from 20 Hz to 6 kHz
+    static func filterCut(_ v: Double) -> (lowPass: Bool, hz: Double)? {
+        if v < 0.47 { return (true, 20000 * pow(150.0 / 20000.0, (0.47 - v) / 0.47)) }
+        if v > 0.53 { return (false, 20 * pow(6000.0 / 20.0, (v - 0.53) / 0.47)) }
+        return nil
     }
 }
 
@@ -539,5 +569,68 @@ enum CueStore {
         var d = UserDefaults.standard.dictionary(forKey: "cuePoints") as? [String: [Double]] ?? [:]
         d[u.path] = c.map { $0 ?? -1 }
         UserDefaults.standard.set(d, forKey: "cuePoints")
+    }
+}
+
+
+/// a level meter on a node's output (an audio tap): peak and RMS in dBFS, and when asked a low band (one-pole low-pass at 246 Hz)
+/// and a high band (one-pole high-pass at 2484 Hz), the Android EQ's crossovers, so a cut of LOW or HIGH can be read as a number.
+/// The values fall back slowly (about 20 dB a second), as a meter does.
+final class Meter {
+    private let lock = NSLock()
+    private var peakLin: Double = 0, rmsLin: Double = 0, lowLin: Double = 0, highLin: Double = 0
+    private var lpState: Float = 0, hpPrev: Float = 0, hpState: Float = 0
+    private var last = Date()
+    /// the fader after the meter (strip volume x crossfader x gain): post-fader = measured x volume when the tap is before it
+    var volume: Double = 1
+    var tapIsPostFader = false
+
+    func install(on node: AVAudioNode, bands: Bool) {
+        node.removeTap(onBus: 0)
+        node.installTap(onBus: 0, bufferSize: 2048, format: nil) { [weak self] buf, _ in self?.feed(buf, bands: bands) }
+    }
+
+    private func feed(_ buf: AVAudioPCMBuffer, bands: Bool) {
+        guard let ch = buf.floatChannelData else { return }
+        let n = Int(buf.frameLength), chans = Int(buf.format.channelCount)
+        guard n > 0, chans > 0 else { return }
+        let sr = Float(buf.format.sampleRate)
+        let aL: Float = 1 - exp(-2 * Float.pi * 246 / sr), aH: Float = exp(-2 * Float.pi * 2484 / sr)
+        var pk: Float = 0, sq: Double = 0, lq: Double = 0, hq: Double = 0
+        var lp = lpState, hp = hpState, hpx = hpPrev
+        let p0 = ch[0], p1 = ch[chans > 1 ? 1 : 0]
+        for i in 0..<n {
+            let x: Float = (p0[i] + p1[i]) * 0.5
+            let ax: Float = max(abs(p0[i]), abs(p1[i]))
+            if ax > pk { pk = ax }
+            sq += Double(x * x)
+            if bands {
+                lp += aL * (x - lp); lq += Double(lp * lp)
+                hp = aH * (hp + x - hpx); hpx = x; hq += Double(hp * hp)
+            }
+        }
+        lpState = lp; hpState = hp; hpPrev = hpx
+        let rms = sqrt(sq / Double(n)), lr = sqrt(lq / Double(n)), hr = sqrt(hq / Double(n))
+        lock.lock()
+        let now = Date(), dt = now.timeIntervalSince(last); last = now
+        let fall = pow(10, -20 * min(1, dt) / 20)     // 20 dB a second
+        peakLin = max(Double(pk), peakLin * fall); rmsLin = max(rms, rmsLin * fall)
+        lowLin = max(lr, lowLin * fall); highLin = max(hr, highLin * fall)
+        lock.unlock()
+    }
+
+    static func db(_ x: Double) -> Double { x > 1e-6 ? 20 * log10(x) : -120 }
+
+    /// the values now (the fall since the last buffer included, so a stopped deck reads silence)
+    func read() -> (peak: Double, rms: Double, low: Double, high: Double) {
+        lock.lock(); defer { lock.unlock() }
+        let dt = Date().timeIntervalSince(last)
+        let fall = dt > 0.15 ? pow(10, -20 * min(6, dt) / 20) : 1
+        return (Meter.db(peakLin * fall), Meter.db(rmsLin * fall), Meter.db(lowLin * fall), Meter.db(highLin * fall))
+    }
+    /// for the meter beside the fader: what reaches the master from this deck
+    var post: (rms: Double, peak: Double) {
+        let r = read(), k = tapIsPostFader ? 0 : Meter.db(volume)
+        return (r.rms + k, r.peak + k)
     }
 }

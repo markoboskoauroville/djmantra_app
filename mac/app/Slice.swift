@@ -94,6 +94,6 @@ struct MSlicePad: View {
             .overlay(Rectangle().stroke(colour.opacity(light >= 1 ? 1 : 0.45 * light), lineWidth: 1.5))
             .shadow(color: colour.opacity(0.75 * light), radius: light >= 1 ? 9 : 4)
             .zIndex(light)
-        }.buttonStyle(.plain).disabled(!on).padding(1)
+        }.buttonStyle(.hit).disabled(!on).padding(1)
     }
 }

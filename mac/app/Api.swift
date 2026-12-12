@@ -132,6 +132,7 @@ final class Api {
             var done: [String] = []
             if let v = num(r.body["crossfader"]) { en.jump(to: clamp(v)); done.append("crossfader") }
             if let v = num(r.body["master"]) { en.master = clamp(v); done.append("master") }
+            if let c = r.body["curve"] as? String, let i = DJEngine.curveNames.firstIndex(of: c.uppercased()) { en.xCurve = i; done.append("curve") }
             if let t = num(r.body["transition"]) { en.transition(to: clamp(t), seconds: num(r.body["seconds"]) ?? 4); done.append("transition") }
             if let o = r.body["output"] as? String {
                 guard let used = AudioOut.use(o) else { return fail("no such output device; devices: " + AudioOut.devices().map { $0.name }.joined(separator: ", ")) }
@@ -241,14 +242,32 @@ final class Api {
             "sections": d.sections.indices.map { i -> [String: Any] in ["start": d.sections[i].start, "name": d.sections[i].name, "label": d.sectionFull(i), "key": d.sections[i].key ?? NSNull()] },
             "key": d.key ?? NSNull(), "keyNow": d.keyNow ?? NSNull(), "keyShift": d.keyShift,
             "section": d.sectionIndex(d.time).map { d.sections[$0].name } ?? NSNull(),
+            "meter": meterState(d),
         ]
+    }
+
+    /// the deck's level in dBFS: pre = after EQ and filter, post = what reaches the master (x fader, crossfader, gain)
+    private func meterState(_ d: Deck) -> [String: Any] {
+        let m = d.meter.read(), p = d.meter.post
+        func r(_ x: Double) -> Double { (x * 10).rounded() / 10 }
+        return ["peak": r(m.peak), "rms": r(m.rms), "low": r(m.low), "high": r(m.high), "postRms": r(p.rms), "postPeak": r(p.peak),
+                "stripVolume": r(d.meter.volume * 1000) / 1000]
     }
 
     private func state() -> [String: Any] {
         let en = DJEngine.shared, lib = Library.shared
+        let mm = en.masterMeter.read()
+        var mixer: [String: Any] = ["crossfader": en.crossfader, "master": en.master, "status": en.status]
+        mixer["curve"] = DJEngine.curveNames[en.xCurve]
+        mixer["xfadeA"] = en.decks[0].xfade
+        mixer["xfadeB"] = en.decks[1].xfade
+        let pk: Double = (mm.peak * 10).rounded() / 10
+        let rm: Double = (mm.rms * 10).rounded() / 10
+        mixer["masterPeak"] = pk
+        mixer["masterRms"] = rm
         return [
             "app": APP_NAME, "version": VERSION, "djayTitles": DjayLibrary.shared.count, "audioOut": AudioOut.current, "audioDevices": AudioOut.devices().map { $0.name }, "decks": en.decks.map { deckState($0) },
-            "mixer": ["crossfader": en.crossfader, "master": en.master, "status": en.status],
+            "mixer": mixer,
             "automix": ["on": AutoMix.shared.on, "index": AutoMix.shared.index, "queue": AutoMix.shared.queue.map(\.path)],
             "library": ["folder": lib.browsePath.path, "shown": lib.shown.count, "search": lib.search, "selected": lib.selected?.path ?? NSNull(),
                         "analysing": lib.analysing],
@@ -287,7 +306,7 @@ final class Api {
         "POST /deck/{n}/{action}": "any name of GET /actions",
         "POST /do": "{action, deck?}  deck 0 or 1 for deck actions, none for mixer actions",
         "POST /key": "{key, mods}  press a djay Default shortcut",
-        "POST /mixer": "{crossfader, master: 0-1, transition: 0-1, seconds}",
+        "POST /mixer": "{crossfader, master: 0-1, transition: 0-1, seconds, curve: MIX|CUT|DIP}",
         "POST /library/browse": "{path}",
         "POST /library/search": "{text}",
         "POST /library/bpm": "{min, max}",

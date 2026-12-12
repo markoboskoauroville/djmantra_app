@@ -27,7 +27,7 @@ struct MWaveLane: View {
     @ObservedObject var d: Deck
     @State private var lastDX: CGFloat = 0
     var body: some View {
-        TimelineView(.animation) { _ in
+        TimelineView(.animation) { tl in
             Canvas { ctx, size in
                 let mid = size.width / 2, top: CGFloat = 16, h = size.height - top, cy = top + h / 2
                 let t = d.time, span = laneSeconds(d), pps = Double(size.width) / span
@@ -102,6 +102,7 @@ struct MWaveLane: View {
                 }
                 ctx.fill(Path(CGRect(x: mid - 0.75, y: 0, width: 1.5, height: size.height)), with: .color(.white))
             }
+            .id(tl.date)
         }
         .contentShape(Rectangle())
         .gesture(DragGesture(minimumDistance: 1).onChanged { v in
@@ -117,7 +118,7 @@ struct MBarRuler: View {
     @ObservedObject var a: Deck
     @ObservedObject var b: Deck
     var body: some View {
-        TimelineView(.animation) { _ in
+        TimelineView(.animation) { tl in
             Canvas { ctx, size in
                 let d = (b.playing && !a.playing) ? b : a
                 guard d.loaded, let bpm = d.bpm, let off = d.beatOffset else { return }
@@ -137,6 +138,7 @@ struct MBarRuler: View {
                     k += 1
                 }
             }
+            .id(tl.date)
         }
         .background(Color(hex: 0x0C0D0E))
     }

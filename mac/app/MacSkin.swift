@@ -152,12 +152,12 @@ struct MDeckTop: View {
                 VStack(spacing: 3) {
                     Text(d.keyNow.map { Keys.camelot($0) } ?? "").font(.system(size: 15, weight: .medium)).foregroundStyle(Color(hex: 0x4D9BFF))
                         .help(d.keyNow.map { "Key of this part: \($0). Whole song: \(d.key ?? "?")" } ?? "")
-                    HStack(spacing: 6) {
-                        Button { d.shiftKey(-1) } label: { Image(systemName: "chevron.left").font(.system(size: 9, weight: .bold)) }.buttonStyle(.plain)
+                    HStack(spacing: 0) {
+                        Button { d.shiftKey(-1) } label: { Image(systemName: "chevron.left").font(.system(size: 9, weight: .bold)).frame(width: 18, height: 20) }.buttonStyle(.hit)
                         Text("KEY").font(.system(size: 10, weight: .semibold)).padding(.horizontal, 5).padding(.vertical, 1)
                             .overlay(RoundedRectangle(cornerRadius: 3).stroke(d.keyShift == 0 ? M.faint : Color(hex: 0x4D9BFF), lineWidth: 1))
-                            .onTapGesture { d.keyShift = 0 }.help("KEY ‹ ›: move the key by half steps. Click KEY: back to the track's own key.")
-                        Button { d.shiftKey(1) } label: { Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)) }.buttonStyle(.plain)
+                            .contentShape(Rectangle()).onTapGesture { d.keyShift = 0 }.help("KEY ‹ ›: move the key by half steps. Click KEY: back to the track's own key.")
+                        Button { d.shiftKey(1) } label: { Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).frame(width: 18, height: 20) }.buttonStyle(.hit)
                     }.foregroundStyle(M.dim)
                 }
                 .frame(width: 74).opacity(d.loaded ? 1 : 0.3)
@@ -181,7 +181,7 @@ struct MOverview: View {
     @ObservedObject var d: Deck
     @State private var width: CGFloat = 1
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+        TimelineView(.periodic(from: .now, by: 0.1)) { tl in
             Canvas { ctx, size in
                 let top: CGFloat = 8, strip: CGFloat = 14, h = size.height - top - strip - 2, cy = top + h / 2
                 guard let w = d.wave, w.count > 0, d.duration > 0 else {
@@ -215,6 +215,7 @@ struct MOverview: View {
                 ctx.fill(c, with: .color(.white))
                 ctx.fill(Path(CGRect(x: playX - 1, y: top, width: 2, height: h)), with: .color(.white))
             }
+            .id(tl.date)
         }
         .contentShape(Rectangle())
         .overlay(alignment: .topLeading) {
@@ -268,8 +269,9 @@ struct PhraseRuler: View {
     @ObservedObject var d: Deck
     let up: Bool
     var body: some View {
-        TimelineView(.animation) { _ in
+        TimelineView(.animation) { tl in
             Canvas { ctx, size in ruler(ctx, d, CGRect(origin: .zero, size: size), up: up) }
+                .id(tl.date)
         }
     }
 
@@ -311,16 +313,16 @@ struct PhraseHalf: View {
             let name = i.map { d.sectionFull($0) }
             // one line: ‹  -16  Verse  ›
             HStack(spacing: 4) {
-                Button { d.previousSection() } label: { Image(systemName: "chevron.left").font(.system(size: 10, weight: .bold)) }
+                Button { d.previousSection() } label: { Image(systemName: "chevron.left").font(.system(size: 10, weight: .bold)).frame(width: 22, height: 24) }
                     .help("PHRASE: previous part")
                 Text(d.beatsToNext(d.time).map { "-\($0)" } ?? "–").font(.system(size: 14, weight: .semibold).monospacedDigit())
                 Text(name ?? (d.analysing ? "…" : "")).font(.system(size: 13, weight: .medium))
                     .foregroundStyle(i.map { M.part(d.sections[$0].name) } ?? M.dim).lineLimit(1).minimumScaleFactor(0.6)
                     .contextMenu { if let i = i { SectionMenu(d: d, i: i) } }
-                Button { d.nextSection() } label: { Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)) }
+                Button { d.nextSection() } label: { Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).frame(width: 22, height: 24) }
                     .help("PHRASE: next part")
             }
-            .buttonStyle(.plain).foregroundStyle(M.text)
+            .buttonStyle(.hit).foregroundStyle(M.text)
             .frame(maxWidth: .infinity)
         }
     }
@@ -348,7 +350,7 @@ struct MSyncColumn: View {
                 Text("SYNC").font(.system(size: 13, weight: .bold)).frame(width: 66, height: 30)
                     .foregroundStyle(d.synced ? .black : .white)
                     .background(RoundedRectangle(cornerRadius: 6).fill(d.synced ? Color.white : M.raised))
-            }.buttonStyle(.plain)
+            }.buttonStyle(.hit)
             Text(d.bpm.map { String(format: "%.1f", $0 * d.speed) } ?? "--").font(.system(size: 17).monospacedDigit())
             Menu {
                 ForEach([8.0, 16, 50], id: \.self) { r in Button("±\(Int(r)) %") { d.range = r } }
@@ -356,10 +358,10 @@ struct MSyncColumn: View {
             } label: { Text(String(format: "%+.1f %%", d.pitch)).font(.system(size: 11).monospacedDigit()).foregroundStyle(M.dim) }
                 .menuStyle(.borderlessButton).fixedSize()
             MPitchSlider(d: d).frame(width: 64, height: 60)
-            HStack(spacing: 16) {
-                Button { d.pitch = max(-d.range, d.pitch - 0.1); d.synced = false } label: { Image(systemName: "minus") }
-                Button { d.pitch = min(d.range, d.pitch + 0.1); d.synced = false } label: { Image(systemName: "plus") }
-            }.buttonStyle(.plain).foregroundStyle(M.dim)
+            HStack(spacing: 4) {
+                Button { d.pitch = max(-d.range, d.pitch - 0.1); d.synced = false } label: { Image(systemName: "minus").frame(width: 30, height: 22) }.help("Tempo -0.1 %")
+                Button { d.pitch = min(d.range, d.pitch + 0.1); d.synced = false } label: { Image(systemName: "plus").frame(width: 30, height: 22) }.help("Tempo +0.1 %")
+            }.buttonStyle(.hit).foregroundStyle(M.dim)
         }
         .frame(width: 96).padding(.vertical, 10)
     }
@@ -392,17 +394,17 @@ struct MPads: View {
     @ObservedObject var d: Deck
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 14) {
-                Button { d.quantize.toggle() } label: { Text("Q").font(.system(size: 13, weight: .bold)).foregroundStyle(d.quantize ? M.select : M.dim) }
+            HStack(spacing: 6) {
+                Button { d.quantize.toggle() } label: { Text("Q").font(.system(size: 13, weight: .bold)).foregroundStyle(d.quantize ? M.select : M.dim).frame(width: 26, height: 28) }
                     .help("Quantize: loops and Set snap to the beat")
-                Button { d.toggleLoop() } label: { Image(systemName: "repeat").foregroundStyle(d.looping ? M.play : M.dim) }
+                Button { d.toggleLoop() } label: { Image(systemName: "repeat").foregroundStyle(d.looping ? M.play : M.dim).frame(width: 28, height: 28) }
                     .help("Loop \(beatsText(d.loopBeats)) beats")
                 if d.padMode == 1 {
                     Menu {
                         ForEach(Deck.sliceLengths, id: \.self) { b in Button(beatsText(b) + (b == 1 ? " beat" : " beats")) { d.setSliceBeats(b) } }
                     } label: { Text(beatsText(d.sliceBeats)).font(.system(size: 13, weight: .semibold)).foregroundStyle(M.dim) }
                         .menuStyle(.borderlessButton).fixedSize().help("Slice length in beats")
-                    Button { d.toggleSliceRepeat() } label: { Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(d.sliceRepeat ? M.play : M.dim) }
+                    Button { d.toggleSliceRepeat() } label: { Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(d.sliceRepeat ? M.play : M.dim).frame(width: 28, height: 28) }
                         .help("Slice repeat: the eight slices go round")
                 }
                 Spacer()
@@ -410,10 +412,10 @@ struct MPads: View {
                     HStack(spacing: 6) {
                         Image(systemName: "square.grid.2x2.fill").foregroundStyle(d.padMode == 1 ? M.select : M.dim)
                         Text(d.padMode == 1 ? "SLICE" : "SECTIONS").font(.system(size: 10, weight: .semibold)).foregroundStyle(d.padMode == 1 ? M.dim : M.faint)
-                    }
+                    }.frame(height: 28)
                 }.help("Pads: SECTIONS or SLICE")
             }
-            .buttonStyle(.plain).font(.system(size: 13)).padding(.horizontal, 10).frame(height: 30)
+            .buttonStyle(.hit).font(.system(size: 13)).padding(.horizontal, 10).frame(height: 30)
             if d.padMode == 1 { MSlicePads(d: d) } else {
             TimelineView(.periodic(from: .now, by: 0.2)) { _ in
                 let now = d.sectionIndex(d.time)
@@ -455,7 +457,7 @@ struct MPad: View {
             .frame(maxWidth: .infinity, minHeight: 74, alignment: .topLeading)
             .background(Rectangle().fill(current ? M.raised : (section == nil ? M.tile.opacity(0.7) : M.tile)))
             .overlay(Rectangle().stroke(current ? (section.map { M.part($0.name) } ?? .clear) : .clear, lineWidth: 1.5))
-        }.buttonStyle(.plain).disabled(section == nil).padding(1)
+        }.buttonStyle(.hit).disabled(section == nil).padding(1)
     }
 }
 
@@ -515,23 +517,27 @@ struct MRing: View {
     }
 }
 
-/// a slim channel: HIGH, MID, LOW, FILTER and the volume fader
+/// a slim channel: GAIN, HIGH, MID, LOW, FILTER, the volume fader and its level meter (v21: the value of a knob shows under it while
+/// it is away from the middle, as on Android: "LOW -12 dB", "KILL", "LP 800")
 struct MChannel: View {
     @ObservedObject var d: Deck
     var body: some View {
-        HStack(alignment: .bottom, spacing: 4) {
-            if d.id == 1 { fader }
-            VStack(spacing: 3) {
-                Knob(value: $d.high, label: "HIGH", tint: Color.white.opacity(0.7))
-                Knob(value: $d.mid, label: "MID", tint: Color.white.opacity(0.7))
-                Knob(value: $d.low, label: "LOW", tint: Color.white.opacity(0.7))
-                Knob(value: $d.filter, label: "FILTER", tint: .cyan)
-            }.scaleEffect(0.82)
-            if d.id == 0 { fader }
+        HStack(alignment: .bottom, spacing: 3) {
+            if d.id == 1 { meter; fader }
+            VStack(spacing: 2) {
+                Knob(value: $d.gain, label: "GAIN", tint: Color(hex: 0xE8C547), size: 28, text: KnobText.gain)
+                Knob(value: $d.high, label: "HIGH", tint: Color.white.opacity(0.75), size: 28, text: KnobText.eq)
+                Knob(value: $d.mid, label: "MID", tint: Color.white.opacity(0.75), size: 28, text: KnobText.eq)
+                Knob(value: $d.low, label: "LOW", tint: Color.white.opacity(0.75), size: 28, text: KnobText.eq)
+                Knob(value: $d.filter, label: "FILTER", tint: .cyan, size: 28, text: KnobText.filter)
+            }
+            .frame(width: 44)
+            if d.id == 0 { fader; meter }
         }
         .frame(width: 70)
     }
     var fader: some View { VFader(value: $d.volume, tint: M.play, center: false, inverted: false).frame(width: 14, height: 120) }
+    var meter: some View { LevelMeter { d.meter.post }.frame(height: 120) }
 }
 
 // MARK: transport
@@ -542,7 +548,17 @@ struct MTransport: View {
         HStack(spacing: 14) {
             MPlay(d: e.decks[0]); MSet(d: e.decks[0]); MLoop(d: e.decks[0]); MPhrase(d: e.decks[0])
             Spacer()
-            HFader(value: $e.crossfader).frame(width: 190, height: 34).onTapGesture(count: 2) { e.crossfader = 0.5 }
+            VStack(spacing: 2) {
+                HFader(value: $e.crossfader).frame(width: 190, height: 34)
+                    .simultaneousGesture(TapGesture(count: 2).onEnded { e.crossfader = 0.5 })
+                Menu {
+                    ForEach(0..<DJEngine.curveNames.count, id: \.self) { i in
+                        Button((e.xCurve == i ? "✓ " : "") + DJEngine.curveNames[i]) { e.xCurve = i }
+                    }
+                } label: { Text("CURVE " + DJEngine.curveNames[e.xCurve]).font(.system(size: 9)).foregroundStyle(M.faint) }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .help("Crossfader curve: MIX (both full in the middle), CUT (scratch), DIP (constant power)")
+            }
             Spacer()
             MPhrase(d: e.decks[1]); MLoop(d: e.decks[1]); MSet(d: e.decks[1]); MPlay(d: e.decks[1])
         }
@@ -558,7 +574,7 @@ struct Group2<Content: View>: View {
         VStack(spacing: 3) {
             HStack(spacing: 0) { content }
                 .background(RoundedRectangle(cornerRadius: 6).fill(M.raised))
-                .buttonStyle(.plain)
+                .buttonStyle(.hit)
             Text(label).font(.system(size: 9)).foregroundStyle(M.faint)
         }
     }
@@ -572,7 +588,7 @@ struct MPlay: View {
                 .frame(width: 74, height: 36)
                 .background(RoundedRectangle(cornerRadius: 5).fill(d.playing ? M.play.opacity(0.25) : .clear))
                 .overlay(RoundedRectangle(cornerRadius: 5).stroke(M.play, lineWidth: 2))
-        }.buttonStyle(.plain).padding(.bottom, 12)
+        }.buttonStyle(.hit).padding(.bottom, 12)
     }
 }
 
@@ -638,7 +654,7 @@ struct MSourceIcons: View {
             icon("clock.arrow.circlepath", .history, "History")
             icon("wand.and.stars", .match, "Match: tempo of the playing deck")
             Spacer()
-            Button { lib.choose() } label: { Image(systemName: "plus.rectangle.on.folder") }.buttonStyle(.plain).foregroundStyle(M.dim)
+            Button { lib.choose() } label: { Image(systemName: "plus.rectangle.on.folder").frame(width: 36, height: 32) }.buttonStyle(.hit).foregroundStyle(M.dim)
                 .help("Choose the music folder")
         }
         .font(.system(size: 17)).padding(.vertical, 12).frame(width: 52).background(M.panel)
@@ -648,7 +664,7 @@ struct MSourceIcons: View {
             Image(systemName: n).frame(width: 36, height: 32)
                 .background(RoundedRectangle(cornerRadius: 8).fill(lib.source == s ? Color(hex: 0x3A3B40) : .clear))
                 .foregroundStyle(lib.source == s ? .white : M.dim)
-        }.buttonStyle(.plain).help(h)
+        }.buttonStyle(.hit).help(h)
     }
 }
 
@@ -659,9 +675,9 @@ struct MPlaylists: View {
             HStack {
                 Text("Playlists").font(.system(size: 19, weight: .medium))
                 Spacer()
-                Button { lib.pin(lib.browsePath.path) } label: { Image(systemName: "plus") }.help("Pin the open folder")
+                Button { lib.pin(lib.browsePath.path) } label: { Image(systemName: "plus").frame(width: 28, height: 28) }.help("Pin the open folder")
             }
-            .buttonStyle(.plain).foregroundStyle(.white).padding(.horizontal, 16).padding(.vertical, 12)
+            .buttonStyle(.hit).foregroundStyle(.white).padding(.horizontal, 16).padding(.vertical, 12)
             ScrollView {
                 VStack(alignment: .leading, spacing: 1) {
                     row("music.note", "All Music", .collection)
@@ -673,11 +689,11 @@ struct MPlaylists: View {
                     Text("Folders").font(.system(size: 11, weight: .semibold)).foregroundStyle(M.faint).padding(.leading, 16).padding(.top, 10).padding(.bottom, 4)
                     ForEach(lib.places, id: \.1) { (n, u) in
                         Button { lib.source = .folder; lib.browse(u) } label: { line(u.path.hasPrefix("/Volumes") ? "externaldrive" : "folder", lib.counted(u, n), on: lib.source == .folder && lib.browsePath == u) }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.hit)
                     }
                     if lib.source == .folder {
                         ForEach(lib.subfolders, id: \.self) { f in
-                            Button { lib.browse(f) } label: { line("folder", "  " + lib.counted(f, f.lastPathComponent), on: false) }.buttonStyle(.plain)
+                            Button { lib.browse(f) } label: { line("folder", "  " + lib.counted(f, f.lastPathComponent), on: false) }.buttonStyle(.hit)
                         }
                     }
                 }
@@ -686,7 +702,7 @@ struct MPlaylists: View {
         }
     }
     func row(_ icon: String, _ t: String, _ s: Source) -> some View {
-        Button { lib.source = s } label: { line(icon, t, on: lib.source == s) }.buttonStyle(.plain)
+        Button { lib.source = s } label: { line(icon, t, on: lib.source == s) }.buttonStyle(.hit)
     }
     func line(_ icon: String, _ t: String, on: Bool) -> some View {
         HStack(spacing: 8) { Image(systemName: icon).frame(width: 16); Text(t).lineLimit(1); Spacer() }
@@ -717,7 +733,7 @@ struct MTrackTable: View {
                         Label(lib.analysing.isEmpty ? "Analyse" : "Stop", systemImage: lib.analysing.isEmpty ? "waveform.badge.magnifyingglass" : "stop.fill")
                             .font(.system(size: 12, weight: .semibold)).padding(.horizontal, 10).frame(height: 24)
                             .background(RoundedRectangle(cornerRadius: 5).fill(lib.analysing.isEmpty ? M.select : M.raised))
-                    }.buttonStyle(.plain).help("Tempo and SECTIONS for every track in this folder, one after the other")
+                    }.buttonStyle(.hit).help("Tempo and SECTIONS for every track in this folder, one after the other")
                     Toggle("auto", isOn: $lib.autoAnalyse).toggleStyle(.checkbox).font(.system(size: 11))
                         .help("Analyse a folder by itself when it is opened")
                 }

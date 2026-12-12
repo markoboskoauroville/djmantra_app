@@ -11,6 +11,19 @@ import UniformTypeIdentifiers
 
 enum SkinKind: String, CaseIterable { case mac = "Mac", android = "Android" }
 
+/// v21: every button of the app reacts on its WHOLE frame, not only on the drawn pixels of its icon or text (with .plain a click
+/// on the empty part of PLAY went nowhere). One style for all buttons, so it cannot come back: `.buttonStyle(.hit)`.
+struct HitButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.65 : 1)
+    }
+}
+extension ButtonStyle where Self == HitButtonStyle {
+    static var hit: HitButtonStyle { HitButtonStyle() }
+}
+
 final class Look: ObservableObject {
     static let shared = Look()
     @Published var kind = SkinKind(rawValue: UserDefaults.standard.string(forKey: "skin") ?? "") ?? .mac {
@@ -162,7 +175,7 @@ struct ScrollWave: View {
     @State private var lastDX: CGFloat = 0
     var body: some View {
         let th = look.t
-        TimelineView(.animation) { _ in
+        TimelineView(.animation) { tl in
             Canvas { ctx, size in
                 let strip: CGFloat = 14
                 let mid = size.width / 2, h = size.height - strip, cy = h / 2
@@ -215,6 +228,7 @@ struct ScrollWave: View {
                 ctx.fill(Path(CGRect(x: mid - 1, y: 0, width: 2, height: h)), with: .color(th.tint(d)))
                 ctx.draw(Text(d.name).font(.system(size: 11, weight: .heavy, design: .rounded)).foregroundColor(th.tint(d)), at: CGPoint(x: 12, y: 10))
             }
+            .id(tl.date)
         }
         .contentShape(Rectangle())
         .gesture(DragGesture(minimumDistance: 1).onChanged { v in
@@ -231,7 +245,7 @@ struct Overview: View {
     @State private var width: CGFloat = 1
     var body: some View {
         let th = look.t
-        TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+        TimelineView(.periodic(from: .now, by: 0.1)) { tl in
             Canvas { ctx, size in
                 let strip: CGFloat = 8, h = size.height - strip
                 guard let w = d.wave, w.count > 0, d.duration > 0 else {
@@ -257,6 +271,7 @@ struct Overview: View {
                 ctx.fill(Path(CGRect(x: CGFloat(d.cue / d.duration) * size.width, y: 0, width: 1, height: h)), with: .color(th.cue))
                 ctx.fill(Path(CGRect(x: playX - 1, y: 0, width: 2, height: size.height)), with: .color(.white))
             }
+            .id(tl.date)
         }
         .frame(height: 44)
         .contentShape(Rectangle())
@@ -315,11 +330,11 @@ struct SectionChip: View {
         let t = d.time
         if let i = d.sectionIndex(t) {
             HStack(spacing: 4) {
-                Button { d.previousSection() } label: { Image(systemName: "chevron.left") }.buttonStyle(.plain)
+                Button { d.previousSection() } label: { Image(systemName: "chevron.left") }.buttonStyle(.hit)
                 Text(d.sections[i].name).font(.system(size: 10, weight: .heavy)).foregroundStyle(.black)
                     .padding(.horizontal, 6).padding(.vertical, 2).background(Capsule().fill(Color.section(d.sections[i].name)))
                 if let b = d.barsToNext(t) { Text("\(b) bars → \(d.sections[i + 1].name)").font(.caption2.monospacedDigit()).foregroundStyle(.secondary) }
-                Button { d.nextSection() } label: { Image(systemName: "chevron.right") }.buttonStyle(.plain)
+                Button { d.nextSection() } label: { Image(systemName: "chevron.right") }.buttonStyle(.hit)
             }
         } else if d.analysing {
             Text("SECTIONS…").font(.caption2).foregroundStyle(.secondary)
@@ -352,7 +367,7 @@ struct Pill: View {
                 .foregroundStyle(on ? Color.black : tint)
                 .background(Capsule().fill(on ? tint : tint.opacity(0.12)))
                 .overlay(Capsule().stroke(tint.opacity(0.6), lineWidth: 1))
-        }.buttonStyle(.plain)
+        }.buttonStyle(.hit)
     }
 }
 
@@ -402,7 +417,7 @@ struct PitchFader: View {
     var body: some View {
         VStack(spacing: 4) {
             Button(String(format: "±%g", d.range)) { d.range = d.range == 8 ? 16 : (d.range == 16 ? 50 : 8) }
-                .buttonStyle(.plain).font(.caption2.bold()).foregroundStyle(look.t.dim)
+                .buttonStyle(.hit).font(.caption2.bold()).foregroundStyle(look.t.dim)
             VFader(value: Binding(get: { 0.5 + d.pitch / (2 * d.range) }, set: { d.pitch = ($0 - 0.5) * 2 * d.range; d.synced = false }),
                    tint: look.t.tint(d), center: true, inverted: true)
                 .frame(width: 26)
@@ -428,7 +443,7 @@ struct SectionPads: View {
                         .foregroundStyle(.black)
                         .background(RoundedRectangle(cornerRadius: 6).fill(s.map { Color.section($0.name).opacity(now ? 1 : 0.6) } ?? look.t.tile))
                         .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.white.opacity(now ? 0.9 : 0), lineWidth: 2))
-                }.buttonStyle(.plain)
+                }.buttonStyle(.hit)
             }
         }
     }
@@ -486,7 +501,7 @@ struct MixerView: View {
                 // the controller's BROWSE knob: turn = move in the list, press = load onto the free deck
                 VStack(spacing: 2) {
                     Knob(value: Binding(get: { 0.5 }, set: { v in lib.move(v > 0.5 ? 1 : -1) }), label: "BROWSE", tint: look.t.a, center: true)
-                    Button("LOAD") { lib.loadSelected() }.buttonStyle(.plain).font(.system(size: 9, weight: .heavy)).foregroundStyle(look.t.dim)
+                    Button("LOAD") { lib.loadSelected() }.buttonStyle(.hit).font(.system(size: 9, weight: .heavy)).foregroundStyle(look.t.dim)
                 }
             }
             HStack(alignment: .top, spacing: 14) {
@@ -521,31 +536,58 @@ struct Knob: View {
     @Binding var value: Double
     let label: String, tint: Color
     var center = true
+    var size: CGFloat = 34
+    /// the value as text ("-12 dB", "KILL", "LP 800 Hz"); shown in place of the label while the knob is away from home (as the
+    /// Android knob's caption shows "LOW −12 dB" while there is a cut)
+    var text: ((Double) -> String)? = nil
     @State private var start: Double?
+    var home: Double { center ? 0.5 : 0.85 }
     var body: some View {
         VStack(spacing: 2) {
             ZStack {
                 Circle().fill(Color(white: 0.12)).overlay(Circle().stroke(Color.white.opacity(0.1)))
                 arc.stroke(tint, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                Rectangle().fill(Color.white).frame(width: 2, height: 9).offset(y: -9).rotationEffect(.degrees(-135 + 270 * value))
+                Rectangle().fill(Color.white).frame(width: 2, height: size * 0.27).offset(y: -size * 0.27).rotationEffect(.degrees(-135 + 270 * value))
             }
-            .frame(width: 34, height: 34)
+            .frame(width: size, height: size)
+            .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).onChanged { v in
                 if start == nil { start = value }
                 value = max(0, min(1, (start ?? 0) - Double(v.translation.height) / 160))
             }.onEnded { _ in start = nil })
-            .onTapGesture(count: 2) { value = center ? 0.5 : 0.85 }
-            Text(label).font(.system(size: 8, weight: .bold)).foregroundStyle(.secondary)
+            .simultaneousGesture(TapGesture(count: 2).onEnded { value = home })
+            Text(caption).font(.system(size: 8, weight: .bold).monospacedDigit()).lineLimit(1).fixedSize()
+                .foregroundStyle(abs(value - home) > 0.004 && text != nil ? AnyShapeStyle(tint) : AnyShapeStyle(.secondary))
         }
+        .help("\(label): drag up or down; double click: back to the middle")
+    }
+    var caption: String {
+        guard let f = text, abs(value - home) > 0.004 || start != nil else { return label }
+        return f(value)
     }
     var arc: Path {
         var p = Path()
         let a0 = center ? min(0.5, value) : 0, a1 = center ? max(0.5, value) : value
         if a1 - a0 > 0.002 {
-            p.addArc(center: CGPoint(x: 17, y: 17), radius: 16, startAngle: .degrees(135 + 270 * a0), endAngle: .degrees(135 + 270 * a1), clockwise: false)
+            p.addArc(center: CGPoint(x: size / 2, y: size / 2), radius: size / 2 - 1, startAngle: .degrees(135 + 270 * a0), endAngle: .degrees(135 + 270 * a1), clockwise: false)
         }
         return p
     }
+}
+
+/// the knob texts of the mixer
+enum KnobText {
+    static func eq(_ v: Double) -> String {
+        let db = Deck.db(v)
+        if db <= -90 { return "KILL" }
+        return String(format: "%+.0f dB", Double(db))
+    }
+    static func gain(_ v: Double) -> String { String(format: "%+.1f dB", (v - 0.5) * 24) }
+    static func filter(_ v: Double) -> String {
+        if let f = Deck.filterCut(v) { return (f.lowPass ? "LP " : "HP ") + hz(f.hz) }
+        return "FILTER"
+    }
+    static func hz(_ f: Double) -> String { f >= 1000 ? String(format: "%.1fk", f / 1000) : String(format: "%.0f", f) }
 }
 
 struct VFader: View {
@@ -589,6 +631,31 @@ struct HFader: View {
             .gesture(DragGesture(minimumDistance: 0).onChanged { v in value = Double(max(0, min(1, (v.location.x - 9) / (w - 18)))) })
         }
     }
+}
+
+/// a level meter beside a fader: green, yellow over -6 dBFS, red over -1; peak = the line that falls back slowly
+struct LevelMeter: View {
+    let level: () -> (rms: Double, peak: Double)
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1.0 / 30)) { _ in
+            let v = level()
+            let r = Self.pos(v.rms), p = Self.pos(v.peak)
+            GeometryReader { g in
+                let h = g.size.height
+                ZStack(alignment: .bottom) {
+                    Rectangle().fill(Color.white.opacity(0.06))
+                    Rectangle().fill(LinearGradient(colors: [Color(hex: 0x3BD16F), Color(hex: 0x3BD16F), Color(hex: 0xE8C547), Color(hex: 0xF0457A)],
+                                                    startPoint: .bottom, endPoint: .top))
+                        .mask(alignment: .bottom) { Rectangle().frame(height: h * CGFloat(r)) }
+                    Rectangle().fill(Color.white.opacity(0.9)).frame(height: 1).offset(y: -h * CGFloat(p))
+                }
+            }
+        }
+        .frame(width: 4)
+        .allowsHitTesting(false)
+    }
+    /// dBFS -48 ... 0 to 0 ... 1
+    static func pos(_ db: Double) -> Double { max(0, min(1, (db + 48) / 48)) }
 }
 
 // MARK: library
@@ -640,7 +707,7 @@ struct Sidebar: View {
                 ForEach(lib.places, id: \.1) { (n, u) in
                     Button { lib.source = .folder; lib.browse(u) } label: {
                         Label(n, systemImage: u.path.hasPrefix("/Volumes") ? "externaldrive" : "folder").font(.caption).frame(maxWidth: .infinity, alignment: .leading)
-                    }.buttonStyle(.plain).padding(.horizontal, 6).padding(.vertical, 3)
+                    }.buttonStyle(.hit).padding(.horizontal, 6).padding(.vertical, 3)
                 }
             }
             .padding(6)
@@ -660,7 +727,7 @@ struct Sidebar: View {
             }
             .padding(.horizontal, 6).padding(.vertical, 4)
             .background(RoundedRectangle(cornerRadius: 6).fill(lib.source == s ? look.t.a.opacity(0.18) : .clear))
-        }.buttonStyle(.plain)
+        }.buttonStyle(.hit)
     }
 }
 
@@ -769,7 +836,7 @@ struct AutoMixButton: View {
             .foregroundStyle(am.on ? Color.black : Color.white)
             .background(Capsule().fill(am.on ? Color(hex: 0x3BD16F) : Color.white.opacity(0.1)))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hit)
         .help("Mix the list as it is sorted: each song's chorus, blended in its break into the next (from the selected row)")
     }
 }
