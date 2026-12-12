@@ -13,7 +13,8 @@ extension Deck {
     func sectionNumber(_ i: Int) -> Int { sections[0...i].filter { $0.name == sections[i].name }.count }
     func sectionLabel(_ i: Int) -> String { "\(niceName(sections[i].name)) \(sectionNumber(i))" }
     /// Verse 1 (32)
-    func sectionFull(_ i: Int) -> String { "\(sectionLabel(i)) (\(sectionBeats(i)))" }
+    /// Marko, 12.12.2026: "In front of every section, in parentheses, there is a number of beats of that section."
+    func sectionFull(_ i: Int) -> String { "(\(sectionBeats(i))) \(sectionLabel(i))" }
 
     private func saveSections() {
         if let u = url { Library.shared.setSections(u, sections) }

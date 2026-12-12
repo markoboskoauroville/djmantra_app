@@ -626,12 +626,12 @@ struct MPlaylists: View {
                     }
                     Text("Folders").font(.system(size: 11, weight: .semibold)).foregroundStyle(M.faint).padding(.leading, 16).padding(.top, 10).padding(.bottom, 4)
                     ForEach(lib.places, id: \.1) { (n, u) in
-                        Button { lib.source = .folder; lib.browse(u) } label: { line(u.path.hasPrefix("/Volumes") ? "externaldrive" : "folder", n, on: lib.source == .folder && lib.browsePath == u) }
+                        Button { lib.source = .folder; lib.browse(u) } label: { line(u.path.hasPrefix("/Volumes") ? "externaldrive" : "folder", lib.counted(u, n), on: lib.source == .folder && lib.browsePath == u) }
                             .buttonStyle(.plain)
                     }
                     if lib.source == .folder {
                         ForEach(lib.subfolders, id: \.self) { f in
-                            Button { lib.browse(f) } label: { line("folder", "  " + f.lastPathComponent, on: false) }.buttonStyle(.plain)
+                            Button { lib.browse(f) } label: { line("folder", "  " + lib.counted(f, f.lastPathComponent), on: false) }.buttonStyle(.plain)
                         }
                     }
                 }

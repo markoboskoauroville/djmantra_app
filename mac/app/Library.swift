@@ -70,6 +70,26 @@ final class Library: ObservableObject {
         browse(browsePath)
     }
 
+    // MARK: the number of songs in front of every folder
+    /// Marko, 12.12.2026: "in front of every folder, in parentheses, there is a number of songs." Counted once per folder,
+    /// with everything below it, off the main thread; the name shows without a number until the count is there.
+    @Published var songCounts: [URL: Int] = [:]
+    private var counting: Set<URL> = []
+    func counted(_ u: URL, _ name: String) -> String {
+        if let n = songCounts[u] { return "(\(n)) \(name)" }
+        if !counting.contains(u) {
+            counting.insert(u)
+            DispatchQueue.global(qos: .utility).async {
+                var n = 0
+                if let e = FileManager.default.enumerator(at: u, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles, .skipsPackageDescendants]) {
+                    for case let f as URL in e where Library.exts.contains(f.pathExtension.lowercased()) { n += 1; if n >= 100_000 { break } }
+                }
+                DispatchQueue.main.async { self.songCounts[u] = n; self.counting.remove(u) }
+            }
+        }
+        return name
+    }
+
     // MARK: what the list shows
 
     func track(_ u: URL) -> Track {
