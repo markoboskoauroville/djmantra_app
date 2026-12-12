@@ -8,7 +8,7 @@
 import AppKit
 import SwiftUI
 
-let VERSION = 7
+let VERSION = 8
 let APP_NAME = "DJ Mantra"
 
 @main
@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         _ = DJEngine.shared
         Midi.shared.start()
         Api.shared.start()
+        titleBarDoubleClick()
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1360, height: 900),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.title = APP_NAME
@@ -55,6 +56,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func checkUpdates() { Updater.checkAtStart(delay: 0, manual: true) }
 
     /// keyboard, when no text field has the focus: Q / W = cue / play A, O / P = cue / play B, Space = play the deck under way
+    /// double click on the top bar: what macOS is set to do (Maximize or Minimize). The content covers the title bar
+    /// (fullSizeContentView), so the system never sees that double click (found 12.12.2026).
+    func titleBarDoubleClick() {
+        NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] ev in
+            guard ev.clickCount == 2, let w = ev.window, w === self?.window, !w.styleMask.contains(.fullScreen),
+                  ev.locationInWindow.y > w.frame.height - 22, ev.locationInWindow.x > 76 else { return ev }
+            let act = UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") ?? "Maximize"
+            if act == "Minimize" { w.performMiniaturize(nil) } else if act != "None" { w.performZoom(nil) }
+            return nil
+        }
+    }
+
     func keys() {
         // djay Pro's Default keyboard set (Shortcuts.swift)
         NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { ev in
