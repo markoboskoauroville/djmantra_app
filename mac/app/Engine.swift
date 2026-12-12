@@ -208,9 +208,11 @@ final class Deck: ObservableObject, Identifiable {
             let known = Library.shared.analysis(u)
             bpm = known?.bpm; beatOffset = known?.offset; sections = known?.sections ?? []; key = known?.key; keyShift = 0
             analysing = true
+            let dj = DjayLibrary.shared.find(u)          // djay Pro's tempo and key of this title, when it has analysed it
+            if known == nil, let dj = dj { bpm = dj.bpm; key = dj.key }
             DispatchQueue.global(qos: .userInitiated).async {
-                var r0 = Analysis.run(u, known: known.map { ($0.bpm, $0.offset) })
-                if r0 != nil { let k = Keys.detect(u, r0!.sections); r0!.sections = k.sections; r0!.key = k.overall }
+                var r0 = Analysis.run(u, known: known.map { ($0.bpm, $0.offset) }, hint: dj?.bpm)
+                if r0 != nil { let k = Keys.detect(u, r0!.sections); r0!.sections = k.sections; r0!.key = dj?.key ?? k.overall }
                 let r = r0
                 DispatchQueue.main.async {
                     guard self.url == u else { return }

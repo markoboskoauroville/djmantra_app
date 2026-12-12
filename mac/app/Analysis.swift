@@ -37,7 +37,7 @@ struct Biquad {
 }
 
 enum Analysis {
-    static func run(_ u: URL, known: (bpm: Double, offset: Double)? = nil) -> AnalysisResult? {
+    static func run(_ u: URL, known: (bpm: Double, offset: Double)? = nil, hint: Double? = nil) -> AnalysisResult? {
         guard let f = try? AVAudioFile(forReading: u) else { return nil }
         let fmt = f.processingFormat
         let sr = fmt.sampleRate
@@ -74,7 +74,7 @@ enum Analysis {
         }
         let wave = Wave(low: low, mid: mid, high: high)
         var bpm: Double?, off: Double?
-        if let k = known { bpm = k.bpm; off = k.offset } else { (bpm, off) = tempo(energy) }
+        if let k = known { bpm = k.bpm; off = k.offset } else { (bpm, off) = tempo(energy, hint: hint) }
         var secs: [Section] = []
         if let b = bpm, let o = off { secs = Sections.find(wave, bpm: b, offset: o) }
         return AnalysisResult(wave: wave, bpm: bpm, offset: off, sections: secs)
@@ -82,7 +82,8 @@ enum Analysis {
 
     /// tempo from the rises of loudness (onsets), by autocorrelation between 70 and 180 BPM, folded to 85...175;
     /// the first beat is the phase whose beats land on the most onsets
-    static func tempo(_ e0: [Float]) -> (Double?, Double?) {
+    /// hint: a tempo already known (djay Pro's analysis of the same title): it is taken as it is, only the first beat is searched
+    static func tempo(_ e0: [Float], hint: Double? = nil) -> (Double?, Double?) {
         // 441 points a second is more than the tempo needs: 147 (three points into one)
         let k = 3
         var e: [Float] = []
@@ -121,6 +122,7 @@ enum Analysis {
         while bpm < 85 { bpm *= 2 }
         while bpm > 175 { bpm /= 2 }
         bpm = (bpm * 10).rounded() / 10
+        if let h = hint, h > 40, h < 250 { bpm = h }
         let period = 60 / bpm * fps
         var bestP = 0.0, bestS: Float = -1
         for p in stride(from: 0.0, to: period, by: 1) {

@@ -282,8 +282,9 @@ final class Library: ObservableObject {
         DispatchQueue.global(qos: .utility).async {
             for (i, u) in todo.enumerated() {
                 if self.batch != mine { return }
-                if var r = Analysis.run(u) {
-                    let k = Keys.detect(u, r.sections); r.sections = k.sections; r.key = k.overall
+                let dj = DispatchQueue.main.sync { DjayLibrary.shared.find(u) }
+                if var r = Analysis.run(u, hint: dj?.bpm) {
+                    let k = Keys.detect(u, r.sections); r.sections = k.sections; r.key = dj?.key ?? k.overall
                     DispatchQueue.main.async { self.remember(u, r) }
                 }
                 DispatchQueue.main.async { if self.batch == mine { self.analysing = "\(i + 1) / \(todo.count)" } }

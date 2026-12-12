@@ -8,7 +8,7 @@
 import AppKit
 import SwiftUI
 
-let VERSION = 8
+let VERSION = 9
 let APP_NAME = "DJ Mantra"
 
 @main
@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         _ = DJEngine.shared
         Midi.shared.start()
         Api.shared.start()
+        DjayLibrary.shared.load()
         titleBarDoubleClick()
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1360, height: 900),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)

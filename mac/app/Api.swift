@@ -104,7 +104,9 @@ final class Api {
             guard let path = r.query["path"] else { return fail("path=") }
             let u = URL(fileURLWithPath: path)
             guard let k = lib.analysis(u) else { return json(["analysed": false]) }
-            return json(["analysed": true, "bpm": k.bpm, "offset": k.offset, "sections": k.sections.map { ["start": $0.start, "name": $0.name] }])
+            let dj = DjayLibrary.shared.find(u)
+            return json(["analysed": true, "bpm": k.bpm, "offset": k.offset, "key": k.key ?? NSNull(), "djay": dj.map { ["bpm": $0.bpm, "key": $0.key ?? NSNull()] as [String: Any] } ?? NSNull(),
+                         "sections": k.sections.map { ["start": $0.start, "name": $0.name, "key": $0.key ?? NSNull()] as [String: Any] }])
         case ("GET", "deck"):
             guard let d = deckAt(p.dropFirst().first) else { return fail("deck 0 or 1") }
             return json(deckState(d))
