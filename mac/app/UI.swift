@@ -553,12 +553,17 @@ struct Knob: View {
     var body: some View {
         VStack(spacing: 2) {
             ZStack {
+                if HW.isMac {
+                    // v27: the HARDWARE knob (dotted copper ring, dark cap, lit copper line)
+                    HWKnobFace(value: value, size: size, altDot: alt.flatMap { abs($0.wrappedValue - altRest) > 0.004 ? $0.wrappedValue : nil })
+                } else {
                 Circle().fill(Color(white: 0.12)).overlay(Circle().stroke(Color.white.opacity(0.1)))
                 arc.stroke(tint, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                 Rectangle().fill(Color.white).frame(width: 2, height: size * 0.27).offset(y: -size * 0.27).rotationEffect(.degrees(-135 + 270 * value))
                 if let a = alt, abs(a.wrappedValue - altRest) > 0.004 {
                     // the other set is away from home: a small dot on the ring where it stands
                     Circle().fill(Color.orange).frame(width: 4, height: 4).offset(y: -size / 2 + 2).rotationEffect(.degrees(-135 + 270 * a.wrappedValue))
+                }
                 }
             }
             .frame(width: size, height: size)
@@ -574,8 +579,9 @@ struct Knob: View {
             .simultaneousGesture(TapGesture(count: 2).onEnded {
                 if NSEvent.modifierFlags.contains(.shift), let a = alt { a.wrappedValue = altRest } else { value = home }
             })
-            Text(caption).font(.system(size: 8, weight: .bold).monospacedDigit()).lineLimit(1).fixedSize()
-                .foregroundStyle(usingAlt ? AnyShapeStyle(Color.orange) : (abs(value - home) > 0.004 && text != nil ? AnyShapeStyle(tint) : AnyShapeStyle(.secondary)))
+            Text(caption).font(.system(size: 8, weight: HW.isMac ? .medium : .bold).monospacedDigit()).lineLimit(1).fixedSize()
+                .foregroundStyle(usingAlt ? AnyShapeStyle(HW.isMac ? HW.amber : Color.orange)
+                                 : (abs(value - home) > 0.004 && text != nil ? AnyShapeStyle(HW.isMac ? HW.hot : tint) : AnyShapeStyle(HW.isMac ? HW.ink : Color.secondary)))
         }
         .help(alt == nil ? "\(label): drag up or down; double click: back home" : "\(label): drag up or down; SHIFT + drag: \(altLabel); double click: back home")
     }
@@ -619,11 +625,13 @@ struct VFader: View {
             let h = g.size.height
             let pos = inverted ? value : 1 - value
             ZStack(alignment: .top) {
+                if HW.isMac { HWVFaderFace(pos: pos, cap: 16) } else {
                 Capsule().fill(Color(white: 0.16)).frame(width: 5).frame(maxWidth: .infinity)
                 if center { Rectangle().fill(Color.white.opacity(0.2)).frame(height: 1).offset(y: h / 2) }
                 RoundedRectangle(cornerRadius: 3).fill(LinearGradient(colors: [Color(white: 0.85), Color(white: 0.55)], startPoint: .top, endPoint: .bottom))
                     .overlay(Rectangle().fill(tint).frame(height: 2))
                     .frame(height: 16).offset(y: CGFloat(pos) * (h - 16))
+                }
             }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).onChanged { v in
@@ -641,9 +649,21 @@ struct HFader: View {
         GeometryReader { g in
             let w = g.size.width
             ZStack(alignment: .leading) {
+                if look.kind == .mac {
+                    // v27: the HARDWARE crossfader: whole tick rows above and below, the slot, the cap with its copper line
+                    VStack(spacing: 0) {
+                        HWTicks(vertical: false, count: 9).frame(height: g.size.height * 0.22)
+                        Spacer(minLength: 0)
+                        HWTicks(vertical: false, count: 9).frame(height: g.size.height * 0.22)
+                    }
+                    .padding(.horizontal, 9)
+                    HWSlot().frame(height: 6).padding(.horizontal, 3)
+                    HWCap(vertical: false).frame(width: 18, height: g.size.height * 0.5).offset(x: CGFloat(value) * (w - 18))
+                } else {
                 HStack(spacing: 0) { Rectangle().fill(look.t.a.opacity(0.5)); Rectangle().fill(look.t.b.opacity(0.5)) }
                     .frame(height: 4).clipShape(Capsule())
                 RoundedRectangle(cornerRadius: 3).fill(Color(white: 0.85)).frame(width: 18, height: 26).offset(x: CGFloat(value) * (w - 18))
+                }
             }
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
@@ -659,6 +679,20 @@ struct LevelMeter: View {
         TimelineView(.periodic(from: .now, by: 1.0 / 30)) { _ in
             let v = level()
             let r = Self.pos(v.rms), p = Self.pos(v.peak)
+            if HW.isMac {
+                // v27: the HARDWARE meter: segments, green, yellow over 62 %, red over 84 %, unlit segments dark
+                Canvas { ctx, s in
+                    let seg: CGFloat = 4, gap: CGFloat = 2, n = Int(s.height / (seg + gap))
+                    for k in 0..<n {
+                        let f = Double(k) / Double(max(1, n - 1))
+                        let y = s.height - CGFloat(k + 1) * (seg + gap) + gap
+                        let c = f > 0.84 ? HW.red : (f > 0.62 ? HW.yellow : HW.on)
+                        let litK = f <= r && r > 0.001
+                        let peakK = abs(f - p) < 0.5 / Double(n) && p > 0.02
+                        ctx.fill(Path(CGRect(x: 0, y: y, width: s.width, height: seg)), with: .color(litK || peakK ? c : Color(hex: 0x2F2D2B)))
+                    }
+                }
+            } else {
             GeometryReader { g in
                 let h = g.size.height
                 ZStack(alignment: .bottom) {
@@ -669,8 +703,9 @@ struct LevelMeter: View {
                     Rectangle().fill(Color.white.opacity(0.9)).frame(height: 1).offset(y: -h * CGFloat(p))
                 }
             }
+            }
         }
-        .frame(width: 4)
+        .frame(width: HW.isMac ? 6 : 4)
         .allowsHitTesting(false)
     }
     /// dBFS -48 ... 0 to 0 ... 1
@@ -847,6 +882,15 @@ struct AutoMixButton: View {
     @ObservedObject var am = AutoMix.shared
     var body: some View {
         Button { am.toggle() } label: {
+            if HW.isMac {
+                // v27: a key with a copper ring; lit green while Automix runs
+                HStack(spacing: 5) {
+                    Image(systemName: "infinity")
+                    Text(am.on ? "AUTOMIX \(am.index + 1)/\(am.queue.count)" : "AUTOMIX").font(.system(size: 10, weight: .medium))
+                }
+                .padding(.horizontal, 10).frame(height: 22)
+                .hwKey(lit: am.on ? HW.on : nil, ring: true)
+            } else {
             HStack(spacing: 5) {
                 Image(systemName: "infinity")
                 Text(am.on ? "AUTOMIX \(am.index + 1)/\(am.queue.count)" : "AUTOMIX").font(.system(size: 11, weight: .bold))
@@ -854,6 +898,7 @@ struct AutoMixButton: View {
             .padding(.horizontal, 10).frame(height: 24)
             .foregroundStyle(am.on ? Color.black : Color.white)
             .background(Capsule().fill(am.on ? Color(hex: 0x3BD16F) : Color.white.opacity(0.1)))
+            }
         }
         .buttonStyle(.hit)
         .help("Mix the list as it is sorted: each song's chorus, blended in its break into the next (from the selected row)")

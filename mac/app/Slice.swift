@@ -47,7 +47,7 @@ struct MSlicePads: View {
         TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
             let now = d.sliceNow()
             let colour = d.sectionIndex(d.time).map { M.part(d.sections[$0].name) } ?? M.select
-            Grid(horizontalSpacing: 2, verticalSpacing: 2) {
+            Grid(horizontalSpacing: 6, verticalSpacing: 6) {
                 ForEach(0..<2) { row in
                     GridRow {
                         ForEach(0..<4) { col in
@@ -78,16 +78,13 @@ struct MSlicePad: View {
         // v25: press and hold (djay: "Holding a pad plays its slice; on release, playback jumps back to the correct position")
         PressPad(down: { if on { down() } }, up: { if on { up() } }) {
             ZStack {
-                Rectangle().fill(M.tile)
-                Rectangle().fill(colour.opacity(0.55 * light))
-                if light > 0 {
-                    RadialGradient(colors: [colour.opacity(0.55 * light), .clear], center: .center, startRadius: 2, endRadius: 90)
-                }
+                // v27: a rubber pad; the slice that plays glows dimly in its part's colour, the light just passed fades behind it
+                HWPadFace(lit: light > 0 ? colour : nil, strong: light >= 1, level: light)
                 HStack(spacing: 7) {
-                    Image(systemName: "play.fill").font(.system(size: 13))
-                    Text("\(n)").font(.system(size: 17, weight: .semibold))
+                    Image(systemName: "play.fill").font(.system(size: 11))
+                    Text("\(n)").font(.system(size: 14, weight: .medium))
                 }
-                .foregroundStyle(light >= 1 ? Color.white : Color.white.opacity(on ? 0.62 : 0.25))
+                .foregroundStyle(light > 0.3 ? HWPadInk.num(true) : HW.ink.opacity(on ? 0.85 : 0.35))
                 if part >= 0 {
                     GeometryReader { g in
                         Rectangle().fill(Color.white.opacity(0.85)).frame(width: max(2, g.size.width * part), height: 2).offset(y: g.size.height - 2)
@@ -95,9 +92,8 @@ struct MSlicePad: View {
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 74)
-            .overlay(Rectangle().stroke(colour.opacity(light >= 1 ? 1 : 0.45 * light), lineWidth: 1.5))
-            .shadow(color: colour.opacity(0.75 * light), radius: light >= 1 ? 9 : 4)
+            .clipShape(RoundedRectangle(cornerRadius: 7))
             .zIndex(light)
-        }.padding(1)
+        }
     }
 }
