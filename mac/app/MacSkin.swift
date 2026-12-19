@@ -88,8 +88,9 @@ struct MToolbar: View {
                 Picker("Click in the list", selection: $lib.loadMode) { ForEach(LoadMode.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
                 Divider()
                 Button("Check for Updates…") { Updater.checkAtStart(delay: 0, manual: true) }
-            } label: { Image(systemName: "line.3.horizontal").font(.system(size: 13)).foregroundStyle(HW.ink).frame(width: 28, height: 22).hwKey() }
+            } label: { Image(systemName: "line.3.horizontal").font(.system(size: 13)).foregroundStyle(HW.ink) }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .frame(width: 28, height: 22).hwKey()
             Text("DJ MANTRA").font(.system(size: 14, weight: .semibold)).tracking(0.7).foregroundStyle(HW.copper2)
             AutoMixButton()
             Spacer()
@@ -208,8 +209,9 @@ struct MMoreMenu: View {
             Button("Delete all cue points") { d.clearCues() }
             Button("Reset EQ, filter, gain, tempo") { d.resetSliders() }
             if let u = d.url { Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([u]) } }
-        } label: { Image(systemName: "ellipsis").font(.system(size: 12, weight: .bold)).foregroundStyle(HW.ink).frame(width: 28, height: 20).hwKey() }
+        } label: { Image(systemName: "ellipsis").font(.system(size: 12, weight: .bold)).foregroundStyle(HW.ink) }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .frame(width: 28, height: 20).hwKey()
             .help("More: track options, Phrase Sync, Match Key, beat grid, Reset Sections")
     }
 }
@@ -469,9 +471,10 @@ struct MPads: View {
                     HStack(spacing: 6) {
                         Image(systemName: "square.grid.2x2").font(.system(size: 10))
                         Text(Deck.padModeNames[d.padMode]).font(.system(size: 10, weight: .medium))
-                    }.padding(.horizontal, 9).frame(height: 20).hwKey(lit: d.padMode == 0 ? nil : HW.hot, radius: 4)
+                    }
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .padding(.horizontal, 9).frame(height: 20).hwKey(lit: d.padMode == 0 ? nil : HW.hot, radius: 4)
                 .help("Pads: SECTIONS, SLICE, HOT CUES (cue points 1-8) or LOOP ROLL")
             }
             .buttonStyle(.hit).font(.system(size: 13)).padding(.horizontal, 10).frame(height: 32)
@@ -666,7 +669,7 @@ struct MRing: View {
                         Text("Deck \(d.name) · load").font(.system(size: 9, weight: .medium)).tracking(0.4).foregroundStyle(HW.copper)
                     }
                 }
-                .padding(.vertical, 24)
+                .padding(.vertical, 36)
                 .allowsHitTesting(false)
             }
         }
@@ -737,10 +740,10 @@ struct MNeuralButton: View {
             Button("All stems back") { d.soloStem("none") }
         } label: {
             Text("N").font(.system(size: 10, weight: .semibold))
-                .frame(width: 26, height: 16)
-                .hwKey(lit: d.neural ? HW.amber : nil, ring: true, radius: 4)
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .frame(width: 26, height: 16)
+        .hwKey(lit: d.neural ? HW.amber : nil, ring: true, radius: 4)
         .help("N: the knobs turn the EQ or Neural Mix (vocals, harmonies, drums). SHIFT + drag a knob turns the other set.")
     }
 }
