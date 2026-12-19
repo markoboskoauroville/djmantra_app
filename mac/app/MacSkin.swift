@@ -669,7 +669,7 @@ struct MRing: View {
                         Text("Deck \(d.name) · load").font(.system(size: 9, weight: .medium)).tracking(0.4).foregroundStyle(HW.copper)
                     }
                 }
-                .padding(.vertical, 36)
+                .padding(.vertical, 30)
                 .allowsHitTesting(false)
             }
         }
