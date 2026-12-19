@@ -102,6 +102,9 @@ final class Deck: ObservableObject, Identifiable {
     let id: Int
     let player = AVAudioPlayerNode()
     let tp = AVAudioUnitTimePitch()
+    /// converts the file's own format (any rate, 1 or 2 channels) to the one fixed chain format, so the bands and the strip never see a mismatch
+    let conv = AVAudioMixerNode()
+    static let chainFmt = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 2)
     let eq = AVAudioUnitEQ(numberOfBands: 5)
     /// v23: the three bands as an isolator, as the Android deck EQ splits them (stemeq.h, crossovers 246 Hz and 2484 Hz): three
     /// paths in parallel, each a Linkwitz-Riley band (two Butterworth filters in a row, 24 dB an octave) with its own gain, summed
@@ -189,7 +192,7 @@ final class Deck: ObservableObject, Identifiable {
     func attach(to e: AVAudioEngine) {
         StemAU.register()
         stemUnit = AVAudioUnitEffect(audioComponentDescription: StemAU.desc)
-        for n in [player, tp, eq, bandLow, bandMid, bandHigh, strip] as [AVAudioNode] { e.attach(n) }
+        for n in [player, conv, tp, eq, bandLow, bandMid, bandHigh, strip] as [AVAudioNode] { e.attach(n) }
         if let s = stemUnit { e.attach(s) }
         let b = eq.bands
         // eq carries only the FILTER knob now (bands 3 and 4); bands 0-2 stay out
@@ -204,7 +207,8 @@ final class Deck: ObservableObject, Identifiable {
         set(bandMid, 2, .lowPass, Deck.highHz); set(bandMid, 3, .lowPass, Deck.highHz)
         set(bandHigh, 0, .highPass, Deck.highHz); set(bandHigh, 1, .highPass, Deck.highHz)
         let fmt = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 2)
-        e.connect(player, to: tp, format: fmt)
+        e.connect(player, to: conv, format: fmt)
+        e.connect(conv, to: tp, format: fmt)
         wireStem(e, fmt)
         wireBands(e, fmt)
         e.connect(strip, to: e.mainMixerNode, format: nil)
@@ -238,11 +242,13 @@ final class Deck: ObservableObject, Identifiable {
             let eng = DJEngine.shared.engine
             // the chain carries the file's own format; the main mixer converts to the output device
             let ff = f.processingFormat
-            for n in [player, tp, eq, bandLow, bandMid, bandHigh] as [AVAudioNode] { eng.disconnectNodeOutput(n) }
+            let cf = Deck.chainFmt
+            for n in [player, conv, tp, eq, bandLow, bandMid, bandHigh] as [AVAudioNode] { eng.disconnectNodeOutput(n) }
             if let s = stemUnit { eng.disconnectNodeOutput(s) }
-            eng.connect(player, to: tp, format: ff)
-            wireStem(eng, ff)
-            wireBands(eng, ff)
+            eng.connect(player, to: conv, format: ff)
+            eng.connect(conv, to: tp, format: cf)
+            wireStem(eng, cf)
+            wireBands(eng, cf)
             url = u; duration = Double(frames) / sr; startFrame = 0; pausedFrame = 0; cue = 0
             title = t ?? u.deletingPathExtension().lastPathComponent; artist = a ?? ""
             if t == nil || t == u.deletingPathExtension().lastPathComponent {
